@@ -1,0 +1,516 @@
+// Pure ErisScript PNG encoder (CRC32 + Adler32 + zlib stored deflate blocks).
+// Adapted from ErisScript examples/wgpu_ui_app.ers.
+
+import { writeFileBytes } from "std:fs";
+import { toU8 } from "std:bytes";
+
+function pushU32BE(out: uint8[], v: int): void {
+  out.push(toU8((v >> 24) & 255));
+  out.push(toU8((v >> 16) & 255));
+  out.push(toU8((v >> 8) & 255));
+  out.push(toU8(v & 255));
+}
+
+function makeCrcTable(): int[] {
+  const tbl: int[] = [];
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      if ((c & 1) !== 0) {
+        c = 3988292384 ^ ((c >> 1) & 2147483647);
+      } else {
+        c = (c >> 1) & 2147483647;
+      }
+    }
+    tbl.push(c);
+  }
+  return tbl;
+}
+
+function crc32(tbl: int[], data: uint8[], start: int, len: int): int {
+  let c = 4294967295;
+  for (let i = 0; i < len; i++) {
+    const b = data[start + i] + 0;
+    const idx = (c ^ b) & 255;
+    c = tbl[idx] ^ ((c >> 8) & 16777215);
+  }
+  return (c ^ 4294967295) & 4294967295;
+}
+
+function pushChunk(png: uint8[], tbl: int[], t0: int, t1: int, t2: int, t3: int, payload: uint8[]): void {
+  pushU32BE(png, payload.length);
+  const typeStart = png.length;
+  png.push(toU8(t0));
+  png.push(toU8(t1));
+  png.push(toU8(t2));
+  png.push(toU8(t3));
+  for (let i = 0; i < payload.length; i++) {
+    png.push(payload[i]);
+  }
+  const crc = crc32(tbl, png, typeStart, 4 + payload.length);
+  pushU32BE(png, crc);
+}
+
+export function writePngRgba(path: string, width: int, height: int, rgba: uint8[]): void {
+  const rowBytes = width * 4;
+  const expected = rowBytes * height;
+  if (width <= 0 || height <= 0 || rgba.length < expected) {
+    throw new Error("writePngRgba: invalid image dimensions or buffer length");
+  }
+
+  const rawLen = height * (1 + rowBytes);
+  const zdata: uint8[] = [];
+  // zlib header (deflate, 32K window, fastest)
+  zdata.push(toU8(120));
+  zdata.push(toU8(1));
+
+  let s1 = 1;
+  let s2 = 0;
+  const raw: uint8[] = [];
+  for (let y = 0; y < height; y++) {
+    raw.push(toU8(0));
+    s1 = s1 % 65521;
+    s2 = (s2 + s1) % 65521;
+    const rowBase = y * rowBytes;
+    for (let x = 0; x < rowBytes; x++) {
+      const byteVal = rgba[rowBase + x];
+      const b = byteVal + 0;
+      raw.push(byteVal);
+      s1 = (s1 + b) % 65521;
+      s2 = (s2 + s1) % 65521;
+    }
+  }
+
+  let offset = 0;
+  const maxBlock = 65535;
+  while (offset < rawLen) {
+    let blen = rawLen - offset;
+    if (blen > maxBlock) { blen = maxBlock; }
+    const isFinal = (offset + blen) >= rawLen ? 1 : 0;
+    zdata.push(toU8(isFinal));
+    zdata.push(toU8(blen & 255));
+    zdata.push(toU8((blen >> 8) & 255));
+    const nlen = blen ^ 65535;
+    zdata.push(toU8(nlen & 255));
+    zdata.push(toU8((nlen >> 8) & 255));
+    for (let i = 0; i < blen; i++) {
+      zdata.push(raw[offset + i]);
+    }
+    offset += blen;
+  }
+
+  const adler = ((s2 << 16) | s1) & 4294967295;
+  pushU32BE(zdata, adler);
+
+  const tbl = makeCrcTable();
+  const png: uint8[] = [137, 80, 78, 71, 13, 10, 26, 10];
+  const ihdr: uint8[] = [];
+  pushU32BE(ihdr, width);
+  pushU32BE(ihdr, height);
+  ihdr.push(toU8(8)); // bit depth
+  ihdr.push(toU8(6)); // RGBA
+  ihdr.push(toU8(0)); // compression
+  ihdr.push(toU8(0)); // filter
+  ihdr.push(toU8(0)); // interlace
+  pushChunk(png, tbl, 73, 72, 68, 82, ihdr); // IHDR
+  pushChunk(png, tbl, 73, 68, 65, 84, zdata); // IDAT
+  const iend: uint8[] = [];
+  pushChunk(png, tbl, 73, 69, 78, 68, iend); // IEND
+  writeFileBytes(path, png);
+}
+
+// --- Pure ErisScript PNG decoder (RFC 1950 zlib + RFC 1951 DEFLATE) ---
+function readU32BE(data: uint8[], off: int): int {
+  const b0 = data[off] + 0;
+  const b1 = data[off + 1] + 0;
+  const b2 = data[off + 2] + 0;
+  const b3 = data[off + 3] + 0;
+  return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
+}
+
+class BitReader {
+  data: uint8[];
+  bytePos: int = 0;
+  bitBuf: int = 0;
+  bitCount: int = 0;
+
+  constructor(data: uint8[], start: int) {
+    this.data = data;
+    this.bytePos = start;
+  }
+
+  ensureBits(n: int): void {
+    while (this.bitCount < n) {
+      if (this.bytePos >= this.data.length) {
+        this.bitCount = this.bitCount + 8;
+      } else {
+        const b = this.data[this.bytePos] + 0;
+        this.bytePos = this.bytePos + 1;
+        this.bitBuf = this.bitBuf | (b << this.bitCount);
+        this.bitCount = this.bitCount + 8;
+      }
+    }
+  }
+
+  readBits(n: int): int {
+    if (n <= 0) { return 0; }
+    this.ensureBits(n);
+    const mask = (1 << n) - 1;
+    const val = this.bitBuf & mask;
+    this.bitBuf = this.bitBuf >> n;
+    this.bitCount = this.bitCount - n;
+    return val;
+  }
+
+  alignToByte(): void {
+    const rem = this.bitCount & 7;
+    if (rem > 0) {
+      this.bitBuf = this.bitBuf >> rem;
+      this.bitCount = this.bitCount - rem;
+    }
+  }
+
+  readByteAligned(): int {
+    if (this.bitCount >= 8) {
+      const val = this.bitBuf & 255;
+      this.bitBuf = this.bitBuf >> 8;
+      this.bitCount = this.bitCount - 8;
+      return val;
+    }
+    if (this.bytePos >= this.data.length) { return 0; }
+    const val = this.data[this.bytePos] + 0;
+    this.bytePos = this.bytePos + 1;
+    return val;
+  }
+}
+
+class HuffTable {
+  maxBits: int = 0;
+  counts: int[] = [];
+  symbols: int[] = [];
+
+  constructor(lengths: int[], numSyms: int) {
+    let maxLen = 0;
+    for (let i = 0; i < numSyms; i++) {
+      if (lengths[i] > maxLen) { maxLen = lengths[i]; }
+    }
+    this.maxBits = maxLen;
+    for (let i = 0; i <= 15; i++) {
+      this.counts.push(0);
+    }
+    for (let i = 0; i < numSyms; i++) {
+      const l = lengths[i];
+      if (l > 0) {
+        this.counts[l] = this.counts[l] + 1;
+      }
+    }
+    const offs: int[] = [];
+    let sum = 0;
+    for (let i = 0; i <= 15; i++) {
+      offs.push(sum);
+      sum = sum + this.counts[i];
+    }
+    for (let i = 0; i < sum; i++) {
+      this.symbols.push(0);
+    }
+    for (let s = 0; s < numSyms; s++) {
+      const l = lengths[s];
+      if (l > 0) {
+        this.symbols[offs[l]] = s;
+        offs[l] = offs[l] + 1;
+      }
+    }
+  }
+
+  decode(br: BitReader): int {
+    let code = 0;
+    let first = 0;
+    let index = 0;
+    for (let len = 1; len <= this.maxBits; len++) {
+      code = (code << 1) | br.readBits(1);
+      const count = this.counts[len];
+      if (code - count < first) {
+        return this.symbols[index + (code - first)];
+      }
+      index = index + count;
+      first = (first + count) << 1;
+    }
+    throw new Error("decodePngRgba: invalid Huffman code");
+  }
+}
+
+function inflateZlib(z: uint8[]): uint8[] {
+  if (z.length < 6) {
+    throw new Error("decodePngRgba: truncated zlib stream");
+  }
+  const cmf = z[0] + 0;
+  const flg = z[1] + 0;
+  if ((cmf & 15) !== 8) {
+    throw new Error("decodePngRgba: unsupported zlib compression method");
+  }
+  if (((cmf << 8) + flg) % 31 !== 0) {
+    throw new Error("decodePngRgba: invalid zlib header check");
+  }
+  let start = 2;
+  if ((flg & 32) !== 0) {
+    start = 6; // skip preset dictionary ID
+  }
+
+  const lenBase: int[] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
+    35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
+  ];
+  const lenExtra: int[] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
+    3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+  ];
+  const distBase: int[] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
+    257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+  ];
+  const distExtra: int[] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
+    7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+  ];
+  const clOrder: int[] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+  const br = new BitReader(z, start);
+  const out: uint8[] = [];
+  let bfinal = 0;
+
+  while (bfinal === 0) {
+    bfinal = br.readBits(1);
+    const btype = br.readBits(2);
+    if (btype === 0) {
+      br.alignToByte();
+      const lo = br.readByteAligned();
+      const hi = br.readByteAligned();
+      const len = lo | (hi << 8);
+      const _nlo = br.readByteAligned();
+      const _nhi = br.readByteAligned();
+      for (let i = 0; i < len; i++) {
+        out.push(toU8(br.readByteAligned()));
+      }
+    } else if (btype === 1 || btype === 2) {
+      let litLens: int[] = [];
+      let distLens: int[] = [];
+      let numLit = 288;
+      let numDist = 32;
+      if (btype === 1) {
+        for (let i = 0; i <= 143; i++) { litLens.push(8); }
+        for (let i = 144; i <= 255; i++) { litLens.push(9); }
+        for (let i = 256; i <= 279; i++) { litLens.push(7); }
+        for (let i = 280; i <= 287; i++) { litLens.push(8); }
+        for (let i = 0; i < 32; i++) { distLens.push(5); }
+      } else {
+        numLit = br.readBits(5) + 257;
+        numDist = br.readBits(5) + 1;
+        const numCl = br.readBits(4) + 4;
+        const clLens: int[] = [];
+        for (let i = 0; i < 19; i++) { clLens.push(0); }
+        for (let i = 0; i < numCl; i++) {
+          clLens[clOrder[i]] = br.readBits(3);
+        }
+        const clTbl = new HuffTable(clLens, 19);
+        const total = numLit + numDist;
+        const allLens: int[] = [];
+        while (allLens.length < total) {
+          const sym = clTbl.decode(br);
+          if (sym < 16) {
+            allLens.push(sym);
+          } else if (sym === 16) {
+            const rep = br.readBits(2) + 3;
+            const prev = allLens.length > 0 ? allLens[allLens.length - 1] : 0;
+            for (let r = 0; r < rep; r++) { allLens.push(prev); }
+          } else if (sym === 17) {
+            const rep = br.readBits(3) + 3;
+            for (let r = 0; r < rep; r++) { allLens.push(0); }
+          } else {
+            const rep = br.readBits(7) + 11;
+            for (let r = 0; r < rep; r++) { allLens.push(0); }
+          }
+        }
+        for (let i = 0; i < numLit; i++) { litLens.push(allLens[i]); }
+        for (let i = 0; i < numDist; i++) { distLens.push(allLens[numLit + i]); }
+      }
+      const litTbl = new HuffTable(litLens, numLit);
+      const distTbl = new HuffTable(distLens, numDist);
+      while (true) {
+        const sym = litTbl.decode(br);
+        if (sym < 256) {
+          out.push(toU8(sym));
+        } else if (sym === 256) {
+          break;
+        } else {
+          const li = sym - 257;
+          if (li < 0 || li >= 29) {
+            throw new Error("decodePngRgba: invalid DEFLATE length symbol");
+          }
+          const matchLen = lenBase[li] + br.readBits(lenExtra[li]);
+          const di = distTbl.decode(br);
+          if (di < 0 || di >= 30) {
+            throw new Error("decodePngRgba: invalid DEFLATE distance symbol");
+          }
+          const dist = distBase[di] + br.readBits(distExtra[di]);
+          if (dist <= 0 || dist > out.length) {
+            throw new Error("decodePngRgba: invalid DEFLATE back-reference");
+          }
+          for (let k = 0; k < matchLen; k++) {
+            out.push(out[out.length - dist]);
+          }
+        }
+      }
+    } else {
+      throw new Error("decodePngRgba: reserved DEFLATE block type");
+    }
+  }
+  return out;
+}
+
+function paethPredictor(a: int, b: int, c: int): int {
+  const p = a + b - c;
+  const pa = p >= a ? p - a : a - p;
+  const pb = p >= b ? p - b : b - p;
+  const pc = p >= c ? p - c : c - p;
+  if (pa <= pb && pa <= pc) { return a; }
+  if (pb <= pc) { return b; }
+  return c;
+}
+
+export function decodePngRgba(bytes: uint8[]): [int, int, uint8[]] {
+  if (bytes.length < 33) {
+    throw new Error("decodePngRgba: data too short");
+  }
+  const sig: int[] = [137, 80, 78, 71, 13, 10, 26, 10];
+  for (let i = 0; i < 8; i++) {
+    if ((bytes[i] + 0) !== sig[i]) {
+      throw new Error("decodePngRgba: invalid PNG signature");
+    }
+  }
+
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  let interlace = 0;
+  const plte: uint8[] = [];
+  const trns: uint8[] = [];
+  const idat: uint8[] = [];
+
+  let pos = 8;
+  while (pos + 8 <= bytes.length) {
+    const chunkLen = readU32BE(bytes, pos);
+    const t0 = bytes[pos + 4] + 0;
+    const t1 = bytes[pos + 5] + 0;
+    const t2 = bytes[pos + 6] + 0;
+    const t3 = bytes[pos + 7] + 0;
+    const dataStart = pos + 8;
+    const dataEnd = dataStart + chunkLen;
+    if (chunkLen < 0 || dataEnd + 4 > bytes.length) {
+      throw new Error("decodePngRgba: truncated PNG chunk");
+    }
+    if (t0 === 73 && t1 === 72 && t2 === 68 && t3 === 82) { // IHDR
+      width = readU32BE(bytes, dataStart);
+      height = readU32BE(bytes, dataStart + 4);
+      bitDepth = bytes[dataStart + 8] + 0;
+      colorType = bytes[dataStart + 9] + 0;
+      const comp = bytes[dataStart + 10] + 0;
+      const filt = bytes[dataStart + 11] + 0;
+      interlace = bytes[dataStart + 12] + 0;
+      if (comp !== 0 || filt !== 0 || interlace !== 0) {
+        throw new Error("decodePngRgba: unsupported PNG compression/filter/interlace");
+      }
+      if (bitDepth !== 8) {
+        throw new Error("decodePngRgba: only 8-bit PNG is supported");
+      }
+    } else if (t0 === 80 && t1 === 76 && t2 === 84 && t3 === 69) { // PLTE
+      for (let i = 0; i < chunkLen; i++) {
+        plte.push(bytes[dataStart + i]);
+      }
+    } else if (t0 === 116 && t1 === 82 && t2 === 78 && t3 === 83) { // tRNS
+      for (let i = 0; i < chunkLen; i++) {
+        trns.push(bytes[dataStart + i]);
+      }
+    } else if (t0 === 73 && t1 === 68 && t2 === 65 && t3 === 84) { // IDAT
+      for (let i = 0; i < chunkLen; i++) {
+        idat.push(bytes[dataStart + i]);
+      }
+    } else if (t0 === 73 && t1 === 69 && t2 === 78 && t3 === 68) { // IEND
+      break;
+    }
+    pos = dataEnd + 4;
+  }
+
+  let bpp = 4;
+  if (colorType === 0) { bpp = 1; }
+  else if (colorType === 2) { bpp = 3; }
+  else if (colorType === 3) { bpp = 1; }
+  else if (colorType === 4) { bpp = 2; }
+  else if (colorType === 6) { bpp = 4; }
+  else {
+    throw new Error(`decodePngRgba: unsupported colorType ${colorType}`);
+  }
+  if (width <= 0 || height <= 0) {
+    throw new Error("decodePngRgba: invalid dimensions");
+  }
+
+  const raw = inflateZlib(idat);
+  const stride = width * bpp;
+  if (raw.length < height * (1 + stride)) {
+    throw new Error("decodePngRgba: decompressed image too short");
+  }
+
+  const recon: uint8[] = [];
+  for (let y = 0; y < height; y++) {
+    const ftype = raw[y * (1 + stride)] + 0;
+    const srcRow = y * (1 + stride) + 1;
+    const dstRow = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const rv = raw[srcRow + x] + 0;
+      const a = x >= bpp ? (recon[dstRow + x - bpp] + 0) : 0;
+      const b = y > 0 ? (recon[dstRow - stride + x] + 0) : 0;
+      const c = (y > 0 && x >= bpp) ? (recon[dstRow - stride + x - bpp] + 0) : 0;
+      let val = rv;
+      if (ftype === 1) { val = rv + a; }
+      else if (ftype === 2) { val = rv + b; }
+      else if (ftype === 3) { val = rv + ((a + b) >> 1); }
+      else if (ftype === 4) { val = rv + paethPredictor(a, b, c); }
+      else if (ftype !== 0) {
+        throw new Error(`decodePngRgba: invalid scanline filter ${ftype}`);
+      }
+      recon.push(toU8(val & 255));
+    }
+  }
+
+  const rgba: uint8[] = [];
+  const totalPx = width * height;
+  for (let i = 0; i < totalPx; i++) {
+    const base = i * bpp;
+    if (colorType === 6) {
+      rgba.push(recon[base]);
+      rgba.push(recon[base + 1]);
+      rgba.push(recon[base + 2]);
+      rgba.push(recon[base + 3]);
+    } else if (colorType === 2) {
+      rgba.push(recon[base]);
+      rgba.push(recon[base + 1]);
+      rgba.push(recon[base + 2]);
+      rgba.push(toU8(255));
+    } else if (colorType === 0) {
+      const v = recon[base];
+      rgba.push(v); rgba.push(v); rgba.push(v); rgba.push(toU8(255));
+    } else if (colorType === 4) {
+      const v = recon[base];
+      rgba.push(v); rgba.push(v); rgba.push(v); rgba.push(recon[base + 1]);
+    } else {
+      const idx = recon[base] + 0;
+      const pbase = idx * 3;
+      const pr = pbase < plte.length ? plte[pbase] : toU8(0);
+      const pg = pbase + 1 < plte.length ? plte[pbase + 1] : toU8(0);
+      const pb = pbase + 2 < plte.length ? plte[pbase + 2] : toU8(0);
+      const pa = idx < trns.length ? trns[idx] : toU8(255);
+      rgba.push(pr); rgba.push(pg); rgba.push(pb); rgba.push(pa);
+    }
+  }
+  return [width, height, rgba];
+}

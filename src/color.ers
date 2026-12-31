@@ -1,0 +1,190 @@
+// wgpui-kit/src/color.ers — RGBA / HSLA / Hex color primitives.
+
+function clamp01(v: float64): float64 {
+  if (v < 0.0) { return 0.0; }
+  if (v > 1.0) { return 1.0; }
+  return v;
+}
+
+function hexDigit(cp: int): int {
+  if (cp >= 48 && cp <= 57) { return cp - 48; }
+  if (cp >= 65 && cp <= 70) { return cp - 55; }
+  if (cp >= 97 && cp <= 102) { return cp - 87; }
+  return 0;
+}
+
+function hexByteStr(v: int): string {
+  const digits = "0123456789abcdef";
+  let c = v;
+  if (c < 0) { c = 0; }
+  if (c > 255) { c = 255; }
+  const hi = (c >> 4) & 15;
+  const lo = c & 15;
+  return digits.slice(hi, hi + 1) + digits.slice(lo, lo + 1);
+}
+
+export function floorInt(x: float64): int {
+  if (x >= 0.0) {
+    let step = 1;
+    let val = 0;
+    while ((step * 2) * 1.0 <= x) {
+      step = step * 2;
+    }
+    while (step >= 1) {
+      if ((val + step) * 1.0 <= x) {
+        val = val + step;
+      }
+      step = step >> 1;
+    }
+    return val;
+  }
+  const pos = -x;
+  let step = 1;
+  let val = 0;
+  while ((step * 2) * 1.0 < pos) {
+    step = step * 2;
+  }
+  while (step >= 1) {
+    if ((val + step) * 1.0 < pos) {
+      val = val + step;
+    }
+    step = step >> 1;
+  }
+  if ((val * 1.0) === pos) {
+    return -val;
+  }
+  return -(val + 1);
+}
+
+export function ceilInt(x: float64): int {
+  const f = floorInt(x);
+  return (f * 1.0) < x ? f + 1 : f;
+}
+
+export function roundInt(x: float64): int {
+  return floorInt(x + 0.5);
+}
+
+function toByte(v: float64): int {
+  return roundInt(clamp01(v) * 255.0);
+}
+
+export class Rgba {
+  r: float64 = 0.0;
+  g: float64 = 0.0;
+  b: float64 = 0.0;
+  a: float64 = 1.0;
+
+  constructor(r: float64, g: float64, b: float64, a: float64) {
+    this.r = clamp01(r);
+    this.g = clamp01(g);
+    this.b = clamp01(b);
+    this.a = clamp01(a);
+  }
+
+  withAlpha(alpha: float64): Rgba {
+    return new Rgba(this.r, this.g, this.b, clamp01(alpha));
+  }
+
+  blend(other: Rgba, t: float64): Rgba {
+    const k = clamp01(t);
+    const inv = 1.0 - k;
+    return new Rgba(
+      this.r * inv + other.r * k,
+      this.g * inv + other.g * k,
+      this.b * inv + other.b * k,
+      this.a * inv + other.a * k
+    );
+  }
+
+  lighten(amount: float64): Rgba {
+    return this.blend(new Rgba(1.0, 1.0, 1.0, this.a), clamp01(amount));
+  }
+
+  darken(amount: float64): Rgba {
+    return this.blend(new Rgba(0.0, 0.0, 0.0, this.a), clamp01(amount));
+  }
+
+  toHex(): string {
+    const ri = toByte(this.r);
+    const gi = toByte(this.g);
+    const bi = toByte(this.b);
+    const base = "#" + hexByteStr(ri) + hexByteStr(gi) + hexByteStr(bi);
+    if (this.a < 0.998) {
+      return base + hexByteStr(toByte(this.a));
+    }
+    return base;
+  }
+}
+
+export function rgba(r: float64, g: float64, b: float64, a: float64): Rgba {
+  return new Rgba(r, g, b, a);
+}
+
+export function rgb(r: float64, g: float64, b: float64): Rgba {
+  return new Rgba(r, g, b, 1.0);
+}
+
+export function rgba255(r: int, g: int, b: int, a: int): Rgba {
+  return new Rgba((r * 1.0) / 255.0, (g * 1.0) / 255.0, (b * 1.0) / 255.0, (a * 1.0) / 255.0);
+}
+
+export function hexColor(hex: string): Rgba {
+  let s = hex.trim();
+  if (s.startsWith("#")) {
+    s = s.slice(1);
+  }
+  if (s.length === 3) {
+    const r = hexDigit(s.codePointAt(0) ?? 0);
+    const g = hexDigit(s.codePointAt(1) ?? 0);
+    const b = hexDigit(s.codePointAt(2) ?? 0);
+    return rgba255(r * 17, g * 17, b * 17, 255);
+  }
+  if (s.length === 6) {
+    const r = hexDigit(s.codePointAt(0) ?? 0) * 16 + hexDigit(s.codePointAt(1) ?? 0);
+    const g = hexDigit(s.codePointAt(2) ?? 0) * 16 + hexDigit(s.codePointAt(3) ?? 0);
+    const b = hexDigit(s.codePointAt(4) ?? 0) * 16 + hexDigit(s.codePointAt(5) ?? 0);
+    return rgba255(r, g, b, 255);
+  }
+  if (s.length === 8) {
+    const r = hexDigit(s.codePointAt(0) ?? 0) * 16 + hexDigit(s.codePointAt(1) ?? 0);
+    const g = hexDigit(s.codePointAt(2) ?? 0) * 16 + hexDigit(s.codePointAt(3) ?? 0);
+    const b = hexDigit(s.codePointAt(4) ?? 0) * 16 + hexDigit(s.codePointAt(5) ?? 0);
+    const a = hexDigit(s.codePointAt(6) ?? 0) * 16 + hexDigit(s.codePointAt(7) ?? 0);
+    return rgba255(r, g, b, a);
+  }
+  return new Rgba(0.0, 0.0, 0.0, 1.0);
+}
+
+function hueToRgb(p: float64, q: float64, tIn: float64): float64 {
+  let t = tIn;
+  if (t < 0.0) { t += 1.0; }
+  if (t > 1.0) { t -= 1.0; }
+  if (t < 1.0 / 6.0) { return p + (q - p) * 6.0 * t; }
+  if (t < 0.5) { return q; }
+  if (t < 2.0 / 3.0) { return p + (q - p) * (2.0 / 3.0 - t) * 6.0; }
+  return p;
+}
+
+export function hsla(h: float64, s: float64, l: float64, a: float64): Rgba {
+  let hh = h % 360.0;
+  if (hh < 0.0) { hh += 360.0; }
+  const hn = hh / 360.0;
+  const sn = clamp01(s);
+  const ln = clamp01(l);
+  if (sn <= 0.0001) {
+    return new Rgba(ln, ln, ln, a);
+  }
+  const q = ln < 0.5 ? ln * (1.0 + sn) : ln + sn - ln * sn;
+  const p = 2.0 * ln - q;
+  return new Rgba(
+    hueToRgb(p, q, hn + 1.0 / 3.0),
+    hueToRgb(p, q, hn),
+    hueToRgb(p, q, hn - 1.0 / 3.0),
+    a
+  );
+}
+
+export function colorTransparent(): Rgba { return new Rgba(0.0, 0.0, 0.0, 0.0); }
+export function colorWhite(): Rgba { return new Rgba(1.0, 1.0, 1.0, 1.0); }
+export function colorBlack(): Rgba { return new Rgba(0.0, 0.0, 0.0, 1.0); }

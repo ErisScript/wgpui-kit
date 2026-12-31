@@ -1,0 +1,351 @@
+// wgpui-kit/src/element.ers — Retained/immediate hybrid Element with fluent Tailwind-style & JSX-compatible API.
+
+import { Rgba, hexColor, roundInt } from "./color.ers";
+import { Surface } from "eris-wgpu";
+
+export const DIR_COL: int = 0;
+export const DIR_ROW: int = 1;
+
+export const ALIGN_START: int = 0;
+export const ALIGN_CENTER: int = 1;
+export const ALIGN_END: int = 2;
+export const ALIGN_STRETCH: int = 3;
+
+export const JUSTIFY_START: int = 0;
+export const JUSTIFY_CENTER: int = 1;
+export const JUSTIFY_END: int = 2;
+export const JUSTIFY_BETWEEN: int = 3;
+
+export class Element {
+  kind: string;
+  elemId: string = "";
+  textContent: string = "";
+  labelText: string = "";
+  placeholderText: string = "";
+  variant: string = "default";
+  sizeToken: int = 2; // SIZE_MD
+  isChecked: bool = false;
+  isDisabled: bool = false;
+  isSelected: bool = false;
+  numValue: float64 = 0.0;
+  minValue: float64 = 0.0;
+  maxValue: float64 = 100.0;
+  opacityVal: float64 = 1.0;
+  fontSizePx: float64 = 1.0;
+  embedSurface: Surface? = null;
+
+  direction: int = 0; // DIR_COL
+  flexGrowVal: float64 = 0.0;
+  gapPx: float64 = 0.0;
+  alignItems: int = 3; // ALIGN_STRETCH
+  justifyContent: int = 0; // JUSTIFY_START
+  widthPx: float64 = -1.0;
+  heightPx: float64 = -1.0;
+  fillW: bool = false;
+  fillH: bool = false;
+  minWidthPx: float64 = 0.0;
+  minHeightPx: float64 = 0.0;
+  padTop: float64 = 0.0;
+  padRight: float64 = 0.0;
+  padBottom: float64 = 0.0;
+  padLeft: float64 = 0.0;
+  radiusPx: float64 = 0.0;
+  borderW: float64 = 0.0;
+
+  hasBg: bool = false;
+  bgCol: Rgba = new Rgba(0.0, 0.0, 0.0, 0.0);
+  hasFg: bool = false;
+  fgCol: Rgba = new Rgba(1.0, 1.0, 1.0, 1.0);
+  hasBorderCol: bool = false;
+  borderCol: Rgba = new Rgba(0.0, 0.0, 0.0, 0.0);
+
+  onClickFn: (() => void)? = null;
+  onHoverFn: ((hovered: bool) => void)? = null;
+  onChangeFn: ((v: float64) => void)? = null;
+  customDrawFn: ((s: Surface, x: float64, y: float64, w: float64, h: float64) => void)? = null;
+
+  childNodes: Element[] = [];
+
+  constructor(kind: string) {
+    this.kind = kind;
+  }
+
+  id(value: string): Element {
+    this.elemId = value;
+    return this;
+  }
+
+  flex(): Element {
+    return this.flexRow();
+  }
+
+  flexRow(): Element {
+    this.direction = DIR_ROW;
+    return this;
+  }
+
+  flexCol(): Element {
+    this.direction = DIR_COL;
+    return this;
+  }
+
+  flexGrow(amount: float64): Element {
+    this.flexGrowVal = amount > 0.0 ? amount : 0.0;
+    return this;
+  }
+
+  gap(px: float64): Element {
+    this.gapPx = px > 0.0 ? px : 0.0;
+    return this;
+  }
+
+  itemsStart(): Element { this.alignItems = ALIGN_START; return this; }
+  itemsCenter(): Element { this.alignItems = ALIGN_CENTER; return this; }
+  itemsEnd(): Element { this.alignItems = ALIGN_END; return this; }
+  itemsStretch(): Element { this.alignItems = ALIGN_STRETCH; return this; }
+
+  justifyStart(): Element { this.justifyContent = JUSTIFY_START; return this; }
+  justifyCenter(): Element { this.justifyContent = JUSTIFY_CENTER; return this; }
+  justifyEnd(): Element { this.justifyContent = JUSTIFY_END; return this; }
+  justifyBetween(): Element { this.justifyContent = JUSTIFY_BETWEEN; return this; }
+
+  w(px: float64): Element { this.widthPx = px; return this; }
+  h(px: float64): Element { this.heightPx = px; return this; }
+  width(px: float64): Element { this.widthPx = px; return this; }
+  height(px: float64): Element { this.heightPx = px; return this; }
+  wFull(): Element { this.fillW = true; return this; }
+  hFull(): Element { this.fillH = true; return this; }
+  minW(px: float64): Element { this.minWidthPx = px; return this; }
+  minH(px: float64): Element { this.minHeightPx = px; return this; }
+
+  p(all: float64): Element {
+    this.padTop = all;
+    this.padRight = all;
+    this.padBottom = all;
+    this.padLeft = all;
+    return this;
+  }
+
+  padding(all: float64): Element {
+    return this.p(all);
+  }
+
+  px(v: float64): Element {
+    this.padLeft = v;
+    this.padRight = v;
+    return this;
+  }
+
+  py(v: float64): Element {
+    this.padTop = v;
+    this.padBottom = v;
+    return this;
+  }
+
+  pt(v: float64): Element { this.padTop = v; return this; }
+  pr(v: float64): Element { this.padRight = v; return this; }
+  pb(v: float64): Element { this.padBottom = v; return this; }
+  pl(v: float64): Element { this.padLeft = v; return this; }
+
+  bg(c: Rgba): Element {
+    this.hasBg = true;
+    this.bgCol = c;
+    return this;
+  }
+
+  bgHex(hex: string): Element {
+    return this.bg(hexColor(hex));
+  }
+
+  textColor(c: Rgba): Element {
+    this.hasFg = true;
+    this.fgCol = c;
+    return this;
+  }
+
+  colorHex(hex: string): Element {
+    return this.textColor(hexColor(hex));
+  }
+
+  border(width: float64, c: Rgba): Element {
+    this.borderW = width;
+    this.hasBorderCol = true;
+    this.borderCol = c;
+    return this;
+  }
+
+  borderHex(hex: string): Element {
+    this.hasBorderCol = true;
+    this.borderCol = hexColor(hex);
+    if (this.borderW <= 0.0) { this.borderW = 1.0; }
+    return this;
+  }
+
+  borderWidth(width: float64): Element {
+    this.borderW = width;
+    return this;
+  }
+
+  rounded(r: float64): Element {
+    this.radiusPx = r > 0.0 ? r : 0.0;
+    return this;
+  }
+
+  radius(r: float64): Element {
+    return this.rounded(r);
+  }
+
+  roundedFull(): Element {
+    this.radiusPx = 9999.0;
+    return this;
+  }
+
+  opacity(v: float64): Element {
+    let o = v;
+    if (o < 0.0) { o = 0.0; }
+    if (o > 1.0) { o = 1.0; }
+    this.opacityVal = o;
+    return this;
+  }
+
+  fontSize(scale: float64): Element {
+    this.fontSizePx = scale > 0.5 ? scale : 0.5;
+    return this;
+  }
+
+  text(value: string): Element {
+    this.textContent = value;
+    return this;
+  }
+
+  label(value: string): Element {
+    this.labelText = value;
+    return this;
+  }
+
+  placeholder(value: string): Element {
+    this.placeholderText = value;
+    return this;
+  }
+
+  variantName(v: string): Element {
+    this.variant = v;
+    return this;
+  }
+
+  size(token: int): Element {
+    this.sizeToken = token;
+    return this;
+  }
+
+  checked(v: bool): Element {
+    this.isChecked = v;
+    return this;
+  }
+
+  disabled(v: bool): Element {
+    this.isDisabled = v;
+    return this;
+  }
+
+  selected(v: bool): Element {
+    this.isSelected = v;
+    return this;
+  }
+
+  value(v: float64): Element {
+    this.numValue = v;
+    return this;
+  }
+
+  min(v: float64): Element {
+    this.minValue = v;
+    return this;
+  }
+
+  max(v: float64): Element {
+    this.maxValue = v;
+    return this;
+  }
+
+  surface(s: Surface): Element {
+    this.embedSurface = s;
+    return this;
+  }
+
+  onClick(fn: () => void): Element {
+    this.onClickFn = fn;
+    return this;
+  }
+
+  onHover(fn: (hovered: bool) => void): Element {
+    this.onHoverFn = fn;
+    return this;
+  }
+
+  onChange(fn: (v: float64) => void): Element {
+    this.onChangeFn = fn;
+    return this;
+  }
+
+  onCustomDraw(fn: (s: Surface, x: float64, y: float64, w: float64, h: float64) => void): Element {
+    this.customDrawFn = fn;
+    return this;
+  }
+
+  child(node: Element): Element {
+    this.childNodes.push(node);
+    return this;
+  }
+
+  children(nodes: Element[]): Element {
+    for (let i = 0; i < nodes.length; i++) {
+      this.childNodes.push(nodes[i]);
+    }
+    return this;
+  }
+
+  when(cond: bool, fn: (el: Element) => Element): Element {
+    if (cond) {
+      return fn(this);
+    }
+    return this;
+  }
+
+  nodeCount(): int {
+    let total = 1;
+    for (let i = 0; i < this.childNodes.length; i++) {
+      total += this.childNodes[i].nodeCount();
+    }
+    return total;
+  }
+
+  toDebugString(): string {
+    let out = `<${this.kind}`;
+    if (this.elemId.length > 0) { out = out + ` id="${this.elemId}"`; }
+    if (this.variant !== "default") { out = out + ` variant="${this.variant}"`; }
+    if (this.textContent.length > 0) { out = out + ` text="${this.textContent}"`; }
+    if (this.labelText.length > 0) { out = out + ` label="${this.labelText}"`; }
+    if (this.widthPx >= 0.0) { out = out + ` w=${roundInt(this.widthPx)}`; }
+    if (this.heightPx >= 0.0) { out = out + ` h=${roundInt(this.heightPx)}`; }
+    if (this.gapPx > 0.0) { out = out + ` gap=${roundInt(this.gapPx)}`; }
+    if (this.radiusPx > 0.0) { out = out + ` r=${roundInt(this.radiusPx)}`; }
+    if (this.childNodes.length === 0) {
+      return out + "/>";
+    }
+    out = out + ">";
+    for (let i = 0; i < this.childNodes.length; i++) {
+      out = out + this.childNodes[i].toDebugString();
+    }
+    return out + `</${this.kind}>`;
+  }
+}
+
+export function div(): Element { return new Element("Div"); }
+export function Div(): Element { return new Element("Div"); }
+export function hstack(): Element { return new Element("HStack").flexRow(); }
+export function HStack(): Element { return new Element("HStack").flexRow(); }
+export function vstack(): Element { return new Element("VStack").flexCol(); }
+export function VStack(): Element { return new Element("VStack").flexCol(); }
+export function spacer(): Element { return new Element("Spacer").flexGrow(1.0); }
+export function Spacer(): Element { return new Element("Spacer").flexGrow(1.0); }

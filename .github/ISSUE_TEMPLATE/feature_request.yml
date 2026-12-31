@@ -1,0 +1,18 @@
+name: Feature Request / 機能提案
+description: Suggest an Ebiten API or wgpu-native capability / Ebiten API や描画機能の提案
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / 課題
+      description: What game development need does this solve? / どのような用途・課題がありますか？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API / 提案する API・設計
+      description: Outline the API surface or wgpu-native layer changes. / API 案や描画レイヤーの変更案を記入してください。
+    validations:
+      required: true

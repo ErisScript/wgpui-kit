@@ -1,0 +1,323 @@
+// wgpui-kit/src/components.ers — Styled GPUI Kit / shadcn-inspired components (JSX & fluent API).
+
+import { Element, DIR_ROW, DIR_COL } from "./element.ers";
+import { SIZE_MD } from "./theme.ers";
+import { roundInt } from "./color.ers";
+import { Surface } from "eris-wgpu";
+
+// --- Typography ---
+export function text(content: string): Element {
+  return new Element("Text").text(content).fontSize(1.2);
+}
+export function Text(): Element {
+  return new Element("Text").fontSize(1.2);
+}
+
+export function heading(content: string): Element {
+  return new Element("Heading").text(content).fontSize(2.0);
+}
+export function Heading(): Element {
+  return new Element("Heading").fontSize(2.0);
+}
+
+export function mutedText(content: string): Element {
+  return new Element("MutedText").text(content).fontSize(1.1);
+}
+export function MutedText(): Element {
+  return new Element("MutedText").fontSize(1.1);
+}
+
+// --- Actions ---
+export function button(label: string): Element {
+  return new Element("Button").label(label).variantName("primary").size(SIZE_MD).rounded(6.0).fontSize(1.2);
+}
+export function Button(): Element {
+  return new Element("Button").variantName("primary").size(SIZE_MD).rounded(6.0).fontSize(1.2);
+}
+
+export function iconButton(glyph: string): Element {
+  return new Element("IconButton").label(glyph).variantName("outline").rounded(6.0).w(32.0).h(32.0).fontSize(1.2);
+}
+export function IconButton(): Element {
+  return new Element("IconButton").variantName("outline").rounded(6.0).w(32.0).h(32.0).fontSize(1.2);
+}
+
+// --- Badges & Tags ---
+export function badge(label: string): Element {
+  return new Element("Badge").label(label).variantName("secondary").rounded(5.0).fontSize(1.0);
+}
+export function Badge(): Element {
+  return new Element("Badge").variantName("secondary").rounded(5.0).fontSize(1.0);
+}
+
+export function tag(label: string): Element {
+  return new Element("Tag").label(label).variantName("outline").rounded(4.0).fontSize(1.0);
+}
+export function Tag(): Element {
+  return new Element("Tag").variantName("outline").rounded(4.0).fontSize(1.0);
+}
+
+// --- Form Controls ---
+export function checkbox(label: string, checked: bool): Element {
+  return new Element("Checkbox").label(label).checked(checked).fontSize(1.15);
+}
+export function Checkbox(): Element {
+  return new Element("Checkbox").fontSize(1.15);
+}
+
+export function toggleSwitch(label: string, checked: bool): Element {
+  return new Element("Switch").label(label).checked(checked).fontSize(1.15);
+}
+export function Switch(): Element {
+  return new Element("Switch").fontSize(1.15);
+}
+
+export function radio(label: string, selected: bool): Element {
+  return new Element("Radio").label(label).selected(selected).fontSize(1.15);
+}
+export function Radio(): Element {
+  return new Element("Radio").fontSize(1.15);
+}
+
+export function slider(value: float64, min: float64, max: float64): Element {
+  return new Element("Slider").value(value).min(min).max(max).h(22.0);
+}
+export function Slider(): Element {
+  return new Element("Slider").h(22.0);
+}
+
+export function progress(value: float64, max: float64): Element {
+  return new Element("Progress").value(value).max(max).h(10.0).rounded(5.0);
+}
+export function Progress(): Element {
+  return new Element("Progress").h(10.0).rounded(5.0);
+}
+
+export function textInput(value: string, placeholder: string): Element {
+  return new Element("TextInput").text(value).placeholder(placeholder).h(34.0).rounded(6.0).fontSize(1.15);
+}
+export function TextInput(): Element {
+  return new Element("TextInput").h(34.0).rounded(6.0).fontSize(1.15);
+}
+
+// --- Cards & Surfaces ---
+export function card(): Element {
+  return new Element("Card").flexCol().p(16.0).gap(10.0).rounded(8.0).borderWidth(1.0);
+}
+export function Card(): Element {
+  return new Element("Card").flexCol().p(16.0).gap(10.0).rounded(8.0).borderWidth(1.0);
+}
+
+export function cardHeader(): Element {
+  return new Element("CardHeader").flexCol().gap(4.0);
+}
+export function CardHeader(): Element {
+  return new Element("CardHeader").flexCol().gap(4.0);
+}
+
+export function cardTitle(title: string): Element {
+  return new Element("CardTitle").text(title).fontSize(1.4);
+}
+export function CardTitle(): Element {
+  return new Element("CardTitle").fontSize(1.4);
+}
+
+export function cardDescription(desc: string): Element {
+  return new Element("CardDescription").text(desc).fontSize(1.05);
+}
+export function CardDescription(): Element {
+  return new Element("CardDescription").fontSize(1.05);
+}
+
+export function cardContent(): Element {
+  return new Element("CardContent").flexCol().gap(8.0);
+}
+export function CardContent(): Element {
+  return new Element("CardContent").flexCol().gap(8.0);
+}
+
+export function cardFooter(): Element {
+  return new Element("CardFooter").flexRow().gap(8.0).itemsCenter();
+}
+export function CardFooter(): Element {
+  return new Element("CardFooter").flexRow().gap(8.0).itemsCenter();
+}
+
+// --- Structural & Feedback ---
+export function separator(vertical: bool): Element {
+  const el = new Element("Separator");
+  if (vertical) {
+    el.direction = DIR_ROW;
+    el.w(1.0);
+  } else {
+    el.direction = DIR_COL;
+    el.h(1.0);
+  }
+  return el;
+}
+export function Separator(): Element {
+  return new Element("Separator").h(1.0);
+}
+
+export function avatar(initials: string): Element {
+  return new Element("Avatar").label(initials).w(34.0).h(34.0).roundedFull().fontSize(1.2);
+}
+export function Avatar(): Element {
+  return new Element("Avatar").w(34.0).h(34.0).roundedFull().fontSize(1.2);
+}
+
+export function skeleton(width: float64, height: float64): Element {
+  return new Element("Skeleton").w(width).h(height).rounded(5.0);
+}
+export function Skeleton(): Element {
+  return new Element("Skeleton").h(18.0).rounded(5.0);
+}
+
+export function alert(title: string, message: string, variant: string): Element {
+  return new Element("Alert").label(title).text(message).variantName(variant).rounded(8.0).borderWidth(1.0).p(12.0).fontSize(1.1);
+}
+export function Alert(): Element {
+  return new Element("Alert").variantName("info").rounded(8.0).borderWidth(1.0).p(12.0).fontSize(1.1);
+}
+
+export function tabs(labels: string[], activeIndex: int): Element {
+  const container = new Element("Tabs").flexRow().gap(4.0).p(3.0).rounded(6.0).borderWidth(1.0).h(34.0);
+  for (let i = 0; i < labels.length; i++) {
+    const item = new Element("TabItem").label(labels[i]).selected(i === activeIndex).rounded(4.0).h(26.0).fontSize(1.05).flexGrow(1.0);
+    container.child(item);
+  }
+  return container;
+}
+export function Tabs(): Element {
+  return new Element("Tabs").flexRow().gap(4.0).p(3.0).rounded(6.0).borderWidth(1.0).h(34.0);
+}
+
+export function sidebar(width: float64): Element {
+  return new Element("Sidebar").flexCol().w(width).p(12.0).gap(4.0).borderWidth(1.0);
+}
+export function Sidebar(): Element {
+  return new Element("Sidebar").flexCol().w(200.0).p(12.0).gap(4.0).borderWidth(1.0);
+}
+
+export function sidebarItem(label: string, active: bool): Element {
+  return new Element("SidebarItem").label(label).selected(active).h(30.0).rounded(5.0).fontSize(1.1);
+}
+export function SidebarItem(): Element {
+  return new Element("SidebarItem").h(30.0).rounded(5.0).fontSize(1.1);
+}
+
+export function titleBar(title: string): Element {
+  return new Element("TitleBar").flexRow().itemsCenter().justifyBetween().h(40.0).px(16.0).borderWidth(1.0).text(title).fontSize(1.25);
+}
+export function TitleBar(): Element {
+  return new Element("TitleBar").flexRow().itemsCenter().justifyBetween().h(40.0).px(16.0).borderWidth(1.0).fontSize(1.25);
+}
+
+export function statusBar(leftText: string, rightText: string): Element {
+  return new Element("StatusBar").flexRow().itemsCenter().justifyBetween().h(26.0).px(14.0).borderWidth(1.0).label(leftText).text(rightText).fontSize(1.0);
+}
+export function StatusBar(): Element {
+  return new Element("StatusBar").flexRow().itemsCenter().justifyBetween().h(26.0).px(14.0).borderWidth(1.0).fontSize(1.0);
+}
+
+export function breadcrumb(items: string[]): Element {
+  let joined = "";
+  for (let i = 0; i < items.length; i++) {
+    if (i > 0) { joined = joined + " / "; }
+    joined = joined + items[i];
+  }
+  return new Element("Breadcrumb").text(joined).fontSize(1.05).h(22.0);
+}
+export function Breadcrumb(): Element {
+  return new Element("Breadcrumb").fontSize(1.05).h(22.0);
+}
+
+export function dataTable(headers: string[], rows: string[][]): Element {
+  const table = new Element("DataTable").flexCol().rounded(8.0).borderWidth(1.0).gap(0.0);
+  const headRow = new Element("TableHeaderRow").flexRow().h(32.0).px(12.0).gap(8.0).itemsCenter();
+  for (let i = 0; i < headers.length; i++) {
+    headRow.child(new Element("TableHeaderCell").text(headers[i]).flexGrow(1.0).fontSize(1.05));
+  }
+  table.child(headRow);
+  for (let r = 0; r < rows.length; r++) {
+    const rowEl = new Element("TableRow").flexRow().h(30.0).px(12.0).gap(8.0).itemsCenter();
+    const row = rows[r];
+    for (let c = 0; c < row.length; c++) {
+      rowEl.child(new Element("TableCell").text(row[c]).flexGrow(1.0).fontSize(1.05));
+    }
+    table.child(rowEl);
+  }
+  return table;
+}
+export function DataTable(): Element {
+  return new Element("DataTable").flexCol().rounded(8.0).borderWidth(1.0);
+}
+
+export function uniformList(items: string[], startIndex: int, visibleCount: int, rowHeight: float64): Element {
+  const list = new Element("UniformList").flexCol().gap(2.0).rounded(6.0).borderWidth(1.0).p(4.0);
+  const end = startIndex + visibleCount;
+  const limit = end < items.length ? end : items.length;
+  for (let i = startIndex; i < limit; i++) {
+    list.child(new Element("ListRow").text(items[i]).h(rowHeight).rounded(4.0).fontSize(1.05));
+  }
+  return list;
+}
+export function UniformList(): Element {
+  return new Element("UniformList").flexCol().gap(2.0).rounded(6.0).borderWidth(1.0).p(4.0);
+}
+
+export function splitPane(left: Element, right: Element, leftWidth: float64): Element {
+  return new Element("SplitPane")
+    .flexRow()
+    .gap(0.0)
+    .child(left.w(leftWidth))
+    .child(separator(true))
+    .child(right.flexGrow(1.0));
+}
+export function SplitPane(): Element {
+  return new Element("SplitPane").flexRow().gap(0.0);
+}
+
+export function modal(title: string, body: string): Element {
+  return new Element("Modal").flexCol().p(20.0).gap(12.0).rounded(10.0).borderWidth(1.0).label(title).text(body);
+}
+export function Modal(): Element {
+  return new Element("Modal").flexCol().p(20.0).gap(12.0).rounded(10.0).borderWidth(1.0);
+}
+
+export function toastBanner(title: string, message: string, variant: string): Element {
+  return new Element("ToastBanner").label(title).text(message).variantName(variant).rounded(6.0).borderWidth(1.0).p(10.0).h(48.0).fontSize(1.05);
+}
+export function ToastBanner(): Element {
+  return new Element("ToastBanner").variantName("default").rounded(6.0).borderWidth(1.0).p(10.0).h(48.0).fontSize(1.05);
+}
+
+export function emptyState(title: string, description: string): Element {
+  return new Element("EmptyState").flexCol().itemsCenter().justifyCenter().gap(6.0).p(24.0).rounded(8.0).borderWidth(1.0).label(title).text(description);
+}
+export function EmptyState(): Element {
+  return new Element("EmptyState").flexCol().itemsCenter().justifyCenter().gap(6.0).p(24.0).rounded(8.0).borderWidth(1.0);
+}
+
+// --- GPU Surfaces, Custom Canvas & FPS Overlay ---
+export function wgpuSurface(s: Surface): Element {
+  return new Element("WgpuSurface").surface(s).w(s.width() * 1.0).h(s.height() * 1.0).rounded(6.0).borderWidth(1.0);
+}
+export function WgpuSurface(): Element {
+  return new Element("WgpuSurface").rounded(6.0).borderWidth(1.0);
+}
+
+export function canvasElement(width: float64, height: float64, drawFn: (s: Surface, x: float64, y: float64, w: float64, h: float64) => void): Element {
+  return new Element("CanvasElement").w(width).h(height).onCustomDraw(drawFn).rounded(6.0).borderWidth(1.0);
+}
+export function CanvasElement(): Element {
+  return new Element("CanvasElement").rounded(6.0).borderWidth(1.0);
+}
+
+export function fpsOverlay(fps: float64, drawCalls: int): Element {
+  const label = `${roundInt(fps)} FPS  |  ${drawCalls} draws`;
+  return new Element("FpsOverlay").label(label).h(24.0).w(172.0).rounded(5.0).fontSize(1.0);
+}
+export function FpsOverlay(): Element {
+  return new Element("FpsOverlay").h(24.0).w(172.0).rounded(5.0).fontSize(1.0);
+}

@@ -1,0 +1,6 @@
+dist/
+build/
+eris.lock
+*.png
+!docs/images/*.png
+.DS_Store

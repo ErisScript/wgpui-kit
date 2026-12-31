@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: ErisScript Organization
+    url: https://github.com/ErisScript
+    about: Core ErisScript compiler, registry, and documentation

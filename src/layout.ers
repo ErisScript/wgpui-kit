@@ -1,0 +1,286 @@
+// wgpui-kit/src/layout.ers — Flex layout engine and hit-testing dispatcher.
+
+import {
+  Element,
+  DIR_ROW,
+  ALIGN_CENTER,
+  ALIGN_END,
+  ALIGN_STRETCH,
+  JUSTIFY_CENTER,
+  JUSTIFY_END,
+  JUSTIFY_BETWEEN,
+} from "./element.ers";
+
+export class LayoutBox {
+  element: Element;
+  x: float64;
+  y: float64;
+  w: float64;
+  h: float64;
+  children: LayoutBox[] = [];
+
+  constructor(element: Element, x: float64, y: float64, w: float64, h: float64) {
+    this.element = element;
+    this.x = x;
+    this.y = y;
+    this.w = w;
+    this.h = h;
+  }
+
+  contains(px: float64, py: float64): bool {
+    return px >= this.x && px <= this.x + this.w && py >= this.y && py <= this.y + this.h;
+  }
+}
+
+function estimateTextW(s: string, scale: float64): float64 {
+  return (s.length * 1.0) * 6.0 * scale;
+}
+
+function estimateTextH(scale: float64): float64 {
+  return 10.0 * scale;
+}
+
+function intrinsicWidth(el: Element): float64 {
+  if (el.widthPx >= 0.0) { return el.widthPx; }
+  const k = el.kind;
+  const padX = el.padLeft + el.padRight;
+  if (k === "Text" || k === "Heading" || k === "MutedText" || k === "CardTitle" || k === "CardDescription") {
+    const sc = el.fontSizePx > 0.5 ? el.fontSizePx : 1.0;
+    const w = estimateTextW(el.textContent, sc) + padX;
+    return w > el.minWidthPx ? w : el.minWidthPx;
+  }
+  if (k === "Button" || k === "IconButton") {
+    const txt = el.labelText.length > 0 ? el.labelText : el.textContent;
+    const w = estimateTextW(txt, el.fontSizePx) + (k === "IconButton" ? 18.0 : 28.0) + padX;
+    return w > el.minWidthPx ? w : el.minWidthPx;
+  }
+  if (k === "Badge" || k === "Tag") {
+    const txt = el.labelText.length > 0 ? el.labelText : el.textContent;
+    const w = estimateTextW(txt, el.fontSizePx) + 18.0 + padX;
+    return w > el.minWidthPx ? w : el.minWidthPx;
+  }
+  if (k === "Checkbox" || k === "Radio") {
+    return 24.0 + estimateTextW(el.labelText, el.fontSizePx) + padX;
+  }
+  if (k === "Switch") {
+    return 44.0 + (el.labelText.length > 0 ? 8.0 + estimateTextW(el.labelText, el.fontSizePx) : 0.0) + padX;
+  }
+  if (k === "Avatar") { return el.minWidthPx > 0.0 ? el.minWidthPx : 32.0; }
+  if (k === "Separator") { return el.direction === DIR_ROW ? 1.0 : 0.0; }
+  if (k === "Slider" || k === "Progress" || k === "TextInput" || k === "Skeleton") {
+    return el.minWidthPx > 0.0 ? el.minWidthPx : 160.0;
+  }
+  if (k === "WgpuSurface" || k === "CanvasElement") {
+    const s = el.embedSurface;
+    if (s !== null) {
+      return s.width() * 1.0;
+    }
+    return el.minWidthPx > 0.0 ? el.minWidthPx : 200.0;
+  }
+  if (el.childNodes.length === 0) {
+    return el.minWidthPx > 0.0 ? el.minWidthPx : padX;
+  }
+  const n = el.childNodes.length;
+  let total = 0.0;
+  if (el.direction === DIR_ROW) {
+    for (let i = 0; i < n; i++) {
+      total += intrinsicWidth(el.childNodes[i]);
+    }
+    if (n > 1) { total += el.gapPx * ((n - 1) * 1.0); }
+  } else {
+    for (let i = 0; i < n; i++) {
+      const cw = intrinsicWidth(el.childNodes[i]);
+      if (cw > total) { total = cw; }
+    }
+  }
+  const w = total + padX;
+  return w > el.minWidthPx ? w : el.minWidthPx;
+}
+
+function intrinsicHeight(el: Element): float64 {
+  if (el.heightPx >= 0.0) { return el.heightPx; }
+  const k = el.kind;
+  const padY = el.padTop + el.padBottom;
+  if (k === "Text" || k === "Heading" || k === "MutedText" || k === "CardTitle" || k === "CardDescription") {
+    const sc = el.fontSizePx > 0.5 ? el.fontSizePx : 1.0;
+    const h = estimateTextH(sc) + 4.0 + padY;
+    return h > el.minHeightPx ? h : el.minHeightPx;
+  }
+  if (k === "Button" || k === "IconButton") {
+    const h = 32.0;
+    return h > el.minHeightPx ? h : el.minHeightPx;
+  }
+  if (k === "Badge" || k === "Tag") { return 22.0; }
+  if (k === "Checkbox" || k === "Radio" || k === "Switch") { return 24.0; }
+  if (k === "Slider") { return 22.0; }
+  if (k === "Progress") { return 10.0; }
+  if (k === "TextInput") { return 34.0; }
+  if (k === "Separator") { return el.direction === DIR_ROW ? 0.0 : 1.0; }
+  if (k === "Avatar") { return el.minHeightPx > 0.0 ? el.minHeightPx : 32.0; }
+  if (k === "Skeleton") { return el.minHeightPx > 0.0 ? el.minHeightPx : 18.0; }
+  if (k === "TitleBar") { return 38.0; }
+  if (k === "StatusBar") { return 26.0; }
+  if (k === "SidebarItem") { return 30.0; }
+  if (k === "Alert") { return el.minHeightPx > 0.0 ? el.minHeightPx : 48.0; }
+  if (k === "WgpuSurface" || k === "CanvasElement") {
+    const s = el.embedSurface;
+    if (s !== null) {
+      return s.height() * 1.0;
+    }
+    return el.minHeightPx > 0.0 ? el.minHeightPx : 120.0;
+  }
+  if (el.childNodes.length === 0) {
+    return el.minHeightPx > 0.0 ? el.minHeightPx : padY;
+  }
+  const n = el.childNodes.length;
+  let total = 0.0;
+  if (el.direction === DIR_ROW) {
+    for (let i = 0; i < n; i++) {
+      const ch = intrinsicHeight(el.childNodes[i]);
+      if (ch > total) { total = ch; }
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      total += intrinsicHeight(el.childNodes[i]);
+    }
+    if (n > 1) { total += el.gapPx * ((n - 1)); }
+  }
+  const h = total + padY;
+  return h > el.minHeightPx ? h : el.minHeightPx;
+}
+
+function layoutNode(el: Element, x: float64, y: float64, w: float64, h: float64): LayoutBox {
+  const box = new LayoutBox(el, x, y, w, h);
+  const n = el.childNodes.length;
+  if (n === 0) {
+    return box;
+  }
+  const innerX = x + el.padLeft;
+  const innerY = y + el.padTop;
+  let innerW = w - el.padLeft - el.padRight;
+  let innerH = h - el.padTop - el.padBottom;
+  if (innerW < 0.0) { innerW = 0.0; }
+  if (innerH < 0.0) { innerH = 0.0; }
+
+  const isRow = el.direction === DIR_ROW;
+  const gapTotal = n > 1 ? el.gapPx * ((n - 1)) : 0.0;
+
+  let fixedMain = 0.0;
+  let totalGrow = 0.0;
+  const baseSizes: float64[] = [];
+  for (let i = 0; i < n; i++) {
+    const c = el.childNodes[i];
+    if (c.flexGrowVal > 0.0) {
+      totalGrow += c.flexGrowVal;
+      baseSizes.push(0.0);
+    } else if (isRow) {
+      const sz = c.fillW ? innerW : intrinsicWidth(c);
+      fixedMain += sz;
+      baseSizes.push(sz);
+    } else {
+      const sz = c.fillH ? innerH : intrinsicHeight(c);
+      fixedMain += sz;
+      baseSizes.push(sz);
+    }
+  }
+
+  const mainAvail = isRow ? innerW : innerH;
+  const crossAvail = isRow ? innerH : innerW;
+  let remaining = mainAvail - fixedMain - gapTotal;
+  if (remaining < 0.0) { remaining = 0.0; }
+
+  let cursor = isRow ? innerX : innerY;
+  let effectiveGap = el.gapPx;
+
+  if (totalGrow <= 0.0001) {
+    if (el.justifyContent === JUSTIFY_CENTER) {
+      cursor += remaining * 0.5;
+    } else if (el.justifyContent === JUSTIFY_END) {
+      cursor += remaining;
+    } else if (el.justifyContent === JUSTIFY_BETWEEN && n > 1) {
+      effectiveGap = el.gapPx + remaining / ((n - 1));
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const c = el.childNodes[i];
+    let cMain = baseSizes[i];
+    if (c.flexGrowVal > 0.0 && totalGrow > 0.0) {
+      cMain = remaining * (c.flexGrowVal / totalGrow);
+    }
+    let cCross = isRow
+      ? (c.fillH || el.alignItems === ALIGN_STRETCH ? crossAvail : intrinsicHeight(c))
+      : (c.fillW || el.alignItems === ALIGN_STRETCH ? crossAvail : intrinsicWidth(c));
+
+    if (isRow && c.heightPx >= 0.0) { cCross = c.heightPx; }
+    if (!isRow && c.widthPx >= 0.0) { cCross = c.widthPx; }
+
+    let crossOffset = 0.0;
+    if (el.alignItems === ALIGN_CENTER) {
+      crossOffset = (crossAvail - cCross) * 0.5;
+    } else if (el.alignItems === ALIGN_END) {
+      crossOffset = crossAvail - cCross;
+    }
+    if (crossOffset < 0.0) { crossOffset = 0.0; }
+
+    const cx = isRow ? cursor : innerX + crossOffset;
+    const cy = isRow ? innerY + crossOffset : cursor;
+    const cw = isRow ? cMain : cCross;
+    const ch = isRow ? cCross : cMain;
+
+    box.children.push(layoutNode(c, cx, cy, cw, ch));
+    cursor += cMain + effectiveGap;
+  }
+
+  return box;
+}
+
+export function computeLayout(root: Element, availW: float64, availH: float64): LayoutBox {
+  const rw = root.widthPx >= 0.0 ? root.widthPx : availW;
+  const rh = root.heightPx >= 0.0 ? root.heightPx : availH;
+  return layoutNode(root, 0.0, 0.0, rw, rh);
+}
+
+export function hitTest(root: LayoutBox, px: float64, py: float64): LayoutBox? {
+  if (!root.contains(px, py)) {
+    return null;
+  }
+  for (let i = root.children.length - 1; i >= 0; i--) {
+    const childHit = hitTest(root.children[i], px, py);
+    if (childHit !== null) {
+      return childHit;
+    }
+  }
+  return root;
+}
+
+function bubbleClick(root: LayoutBox, px: float64, py: float64): bool {
+  if (!root.contains(px, py)) {
+    return false;
+  }
+  for (let i = root.children.length - 1; i >= 0; i--) {
+    if (bubbleClick(root.children[i], px, py)) {
+      return true;
+    }
+  }
+  const fn = root.element.onClickFn;
+  if (fn !== null && !root.element.isDisabled) {
+    fn();
+    return true;
+  }
+  return false;
+}
+
+export function dispatchClick(root: LayoutBox, px: float64, py: float64): bool {
+  return bubbleClick(root, px, py);
+}
+
+export function dispatchHover(root: LayoutBox, px: float64, py: float64): string {
+  const hit = hitTest(root, px, py);
+  if (hit === null) { return ""; }
+  const fn = hit.element.onHoverFn;
+  if (fn !== null) {
+    fn(true);
+  }
+  return hit.element.elemId;
+}

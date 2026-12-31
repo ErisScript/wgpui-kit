@@ -1,0 +1,184 @@
+// wgpui-kit/src/theme.ers — Neutral/Zinc shadcn-inspired theme tokens (Light & Dark).
+
+import { Rgba, hexColor } from "./color.ers";
+
+export const THEME_LIGHT: int = 0;
+export const THEME_DARK: int = 1;
+
+export const SIZE_XS: int = 0;
+export const SIZE_SM: int = 1;
+export const SIZE_MD: int = 2;
+export const SIZE_LG: int = 3;
+
+export class ThemeColor {
+  background: Rgba;
+  foreground: Rgba;
+  card: Rgba;
+  cardForeground: Rgba;
+  primary: Rgba;
+  primaryForeground: Rgba;
+  secondary: Rgba;
+  secondaryForeground: Rgba;
+  muted: Rgba;
+  mutedForeground: Rgba;
+  accent: Rgba;
+  accentForeground: Rgba;
+  border: Rgba;
+  input: Rgba;
+  ring: Rgba;
+  danger: Rgba;
+  dangerForeground: Rgba;
+  success: Rgba;
+  successForeground: Rgba;
+  warning: Rgba;
+  warningForeground: Rgba;
+  info: Rgba;
+  infoForeground: Rgba;
+
+  constructor(
+    background: Rgba,
+    foreground: Rgba,
+    card: Rgba,
+    cardForeground: Rgba,
+    primary: Rgba,
+    primaryForeground: Rgba,
+    secondary: Rgba,
+    secondaryForeground: Rgba,
+    muted: Rgba,
+    mutedForeground: Rgba,
+    accent: Rgba,
+    accentForeground: Rgba,
+    border: Rgba,
+    input: Rgba,
+    ring: Rgba,
+    danger: Rgba,
+    dangerForeground: Rgba,
+    success: Rgba,
+    successForeground: Rgba,
+    warning: Rgba,
+    warningForeground: Rgba,
+    info: Rgba,
+    infoForeground: Rgba
+  ) {
+    this.background = background;
+    this.foreground = foreground;
+    this.card = card;
+    this.cardForeground = cardForeground;
+    this.primary = primary;
+    this.primaryForeground = primaryForeground;
+    this.secondary = secondary;
+    this.secondaryForeground = secondaryForeground;
+    this.muted = muted;
+    this.mutedForeground = mutedForeground;
+    this.accent = accent;
+    this.accentForeground = accentForeground;
+    this.border = border;
+    this.input = input;
+    this.ring = ring;
+    this.danger = danger;
+    this.dangerForeground = dangerForeground;
+    this.success = success;
+    this.successForeground = successForeground;
+    this.warning = warning;
+    this.warningForeground = warningForeground;
+    this.info = info;
+    this.infoForeground = infoForeground;
+  }
+}
+
+export class Theme {
+  mode: int;
+  colors: ThemeColor;
+  radiusSm: float64 = 4.0;
+  radiusMd: float64 = 6.0;
+  radiusLg: float64 = 10.0;
+  fontSizeSm: float64 = 1.0;
+  fontSizeMd: float64 = 1.25;
+  fontSizeLg: float64 = 1.8;
+  spacingUnit: float64 = 4.0;
+
+  constructor(mode: int, colors: ThemeColor) {
+    this.mode = mode;
+    this.colors = colors;
+  }
+}
+
+export function themeLight(): Theme {
+  const c = new ThemeColor(
+    hexColor("#ffffff"), // background
+    hexColor("#09090b"), // foreground
+    hexColor("#fafafa"), // card
+    hexColor("#09090b"), // cardForeground
+    hexColor("#18181b"), // primary
+    hexColor("#fafafa"), // primaryForeground
+    hexColor("#f4f4f5"), // secondary
+    hexColor("#18181b"), // secondaryForeground
+    hexColor("#f4f4f5"), // muted
+    hexColor("#71717a"), // mutedForeground
+    hexColor("#e4e4e7"), // accent
+    hexColor("#18181b"), // accentForeground
+    hexColor("#e4e4e7"), // border
+    hexColor("#d4d4d8"), // input
+    hexColor("#18181b"), // ring
+    hexColor("#dc2626"), // danger
+    hexColor("#fafafa"), // dangerForeground
+    hexColor("#15803d"), // success
+    hexColor("#fafafa"), // successForeground
+    hexColor("#b45309"), // warning
+    hexColor("#fafafa"), // warningForeground
+    hexColor("#1d4ed8"), // info
+    hexColor("#fafafa")  // infoForeground
+  );
+  return new Theme(THEME_LIGHT, c);
+}
+
+export function themeDark(): Theme {
+  const c = new ThemeColor(
+    hexColor("#09090b"), // background
+    hexColor("#fafafa"), // foreground
+    hexColor("#111113"), // card
+    hexColor("#fafafa"), // cardForeground
+    hexColor("#fafafa"), // primary
+    hexColor("#18181b"), // primaryForeground
+    hexColor("#27272a"), // secondary
+    hexColor("#fafafa"), // secondaryForeground
+    hexColor("#18181b"), // muted
+    hexColor("#a1a1aa"), // mutedForeground
+    hexColor("#27272a"), // accent
+    hexColor("#fafafa"), // accentForeground
+    hexColor("#27272a"), // border
+    hexColor("#3f3f46"), // input
+    hexColor("#d4d4d8"), // ring
+    hexColor("#ef4444"), // danger
+    hexColor("#fafafa"), // dangerForeground
+    hexColor("#22c55e"), // success
+    hexColor("#052e16"), // successForeground
+    hexColor("#f59e0b"), // warning
+    hexColor("#451a03"), // warningForeground
+    hexColor("#3b82f6"), // info
+    hexColor("#eff6ff")  // infoForeground
+  );
+  return new Theme(THEME_DARK, c);
+}
+
+let gTheme: Theme? = null;
+
+export function activeTheme(): Theme {
+  const existing = gTheme;
+  if (existing !== null) {
+    return existing;
+  }
+  const created = themeLight();
+  gTheme = created;
+  return created;
+}
+
+export function setTheme(t: Theme): void {
+  gTheme = t;
+}
+
+export function setThemeMode(mode: int): Theme {
+  const t = mode === THEME_DARK ? themeDark() : themeLight();
+  gTheme = t;
+  return t;
+}

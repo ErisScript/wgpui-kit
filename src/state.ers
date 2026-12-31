@@ -1,0 +1,301 @@
+// wgpui-kit/src/state.ers — Reactive Entity<T>, FocusManager, ActionRegistry, InputState, ListState, TabState, ToastQueue.
+
+import { floorInt, ceilInt } from "./color.ers";
+
+let gNextEntityId: int = 1;
+
+export class Entity<T> {
+  id: int;
+  value: T;
+  ver: int = 0;
+  observers: ((v: T) => void)[] = [];
+
+  constructor(initial: T) {
+    this.id = gNextEntityId;
+    gNextEntityId += 1;
+    this.value = initial;
+  }
+
+  read(): T {
+    return this.value;
+  }
+
+  version(): int {
+    return this.ver;
+  }
+
+  set(next: T): void {
+    this.value = next;
+    this.ver += 1;
+    this.notify();
+  }
+
+  update(fn: (v: T) => T): T {
+    const next = fn(this.value);
+    this.set(next);
+    return next;
+  }
+
+  observe(cb: (v: T) => void): void {
+    this.observers.push(cb);
+  }
+
+  notify(): void {
+    for (let i = 0; i < this.observers.length; i++) {
+      const fn = this.observers[i];
+      fn(this.value);
+    }
+  }
+}
+
+export function createEntity<T>(initial: T): Entity<T> {
+  return new Entity<T>(initial);
+}
+
+export class FocusHandle {
+  id: string;
+  tabIndex: int;
+
+  constructor(id: string, tabIndex: int) {
+    this.id = id;
+    this.tabIndex = tabIndex;
+  }
+}
+
+export class FocusManager {
+  handles: FocusHandle[] = [];
+  currentId: string = "";
+
+  register(id: string, tabIndex: int): FocusHandle {
+    for (let i = 0; i < this.handles.length; i++) {
+      if (this.handles[i].id === id) {
+        return this.handles[i];
+      }
+    }
+    const h = new FocusHandle(id, tabIndex);
+    this.handles.push(h);
+    return h;
+  }
+
+  focus(id: string): void {
+    this.currentId = id;
+  }
+
+  blur(): void {
+    this.currentId = "";
+  }
+
+  isFocused(id: string): bool {
+    return this.currentId.length > 0 && this.currentId === id;
+  }
+
+  focusedId(): string {
+    return this.currentId;
+  }
+
+  focusNext(): string {
+    if (this.handles.length === 0) { return ""; }
+    if (this.currentId.length === 0) {
+      this.currentId = this.handles[0].id;
+      return this.currentId;
+    }
+    for (let i = 0; i < this.handles.length; i++) {
+      if (this.handles[i].id === this.currentId) {
+        const nextIdx = (i + 1) % this.handles.length;
+        this.currentId = this.handles[nextIdx].id;
+        return this.currentId;
+      }
+    }
+    this.currentId = this.handles[0].id;
+    return this.currentId;
+  }
+
+  focusPrev(): string {
+    if (this.handles.length === 0) { return ""; }
+    if (this.currentId.length === 0) {
+      this.currentId = this.handles[this.handles.length - 1].id;
+      return this.currentId;
+    }
+    for (let i = 0; i < this.handles.length; i++) {
+      if (this.handles[i].id === this.currentId) {
+        const prevIdx = (i - 1 + this.handles.length) % this.handles.length;
+        this.currentId = this.handles[prevIdx].id;
+        return this.currentId;
+      }
+    }
+    this.currentId = this.handles[this.handles.length - 1].id;
+    return this.currentId;
+  }
+}
+
+export class ActionRegistry {
+  handlers: Map<string, () => void> = new Map<string, () => void>();
+  bindings: Map<string, string> = new Map<string, string>();
+
+  registerAction(name: string, fn: () => void): void {
+    this.handlers.set(name, fn);
+  }
+
+  bindKey(keyChord: string, actionName: string): void {
+    this.bindings.set(keyChord, actionName);
+  }
+
+  dispatchAction(name: string): bool {
+    const fn = this.handlers.get(name);
+    if (fn === null) { return false; }
+    fn();
+    return true;
+  }
+
+  dispatchKey(keyChord: string): bool {
+    const action = this.bindings.get(keyChord);
+    if (action === null) { return false; }
+    return this.dispatchAction(action);
+  }
+}
+
+export class InputState {
+  value: string = "";
+  placeholder: string = "";
+  cursor: int = 0;
+  disabled: bool = false;
+
+  constructor(initial: string, placeholder: string) {
+    this.value = initial;
+    this.placeholder = placeholder;
+    this.cursor = initial.length;
+  }
+
+  setValue(next: string): void {
+    this.value = next;
+    this.cursor = next.length;
+  }
+
+  insertText(s: string): void {
+    if (this.disabled || s.length === 0) { return; }
+    const before = this.value.slice(0, this.cursor);
+    const after = this.value.slice(this.cursor);
+    this.value = before + s + after;
+    this.cursor += s.length;
+  }
+
+  backspace(): void {
+    if (this.disabled || this.cursor <= 0) { return; }
+    const before = this.value.slice(0, this.cursor - 1);
+    const after = this.value.slice(this.cursor);
+    this.value = before + after;
+    this.cursor -= 1;
+  }
+
+  clear(): void {
+    this.value = "";
+    this.cursor = 0;
+  }
+}
+
+export class ListState {
+  itemCount: int = 0;
+  itemHeight: float64 = 28.0;
+  scrollOffset: float64 = 0.0;
+  viewportHeight: float64 = 240.0;
+
+  constructor(itemCount: int, itemHeight: float64, viewportHeight: float64) {
+    this.itemCount = itemCount;
+    this.itemHeight = itemHeight > 1.0 ? itemHeight : 28.0;
+    this.viewportHeight = viewportHeight > 0.0 ? viewportHeight : 240.0;
+  }
+
+  maxScroll(): float64 {
+    const total = (this.itemCount * 1.0) * this.itemHeight;
+    const diff = total - this.viewportHeight;
+    return diff > 0.0 ? diff : 0.0;
+  }
+
+  scrollBy(deltaY: float64): void {
+    let next = this.scrollOffset + deltaY;
+    const hi = this.maxScroll();
+    if (next < 0.0) { next = 0.0; }
+    if (next > hi) { next = hi; }
+    this.scrollOffset = next;
+  }
+
+  scrollToIndex(idx: int): void {
+    let target = (idx * 1.0) * this.itemHeight;
+    const hi = this.maxScroll();
+    if (target < 0.0) { target = 0.0; }
+    if (target > hi) { target = hi; }
+    this.scrollOffset = target;
+  }
+
+  visibleStart(): int {
+    const s = floorInt(this.scrollOffset / this.itemHeight);
+    return s < 0 ? 0 : s;
+  }
+
+  visibleEnd(): int {
+    const e = ceilInt((this.scrollOffset + this.viewportHeight) / this.itemHeight);
+    return e > this.itemCount ? this.itemCount : e;
+  }
+}
+
+export class TabState {
+  activeIndex: int = 0;
+
+  constructor(initial: int) {
+    this.activeIndex = initial < 0 ? 0 : initial;
+  }
+
+  select(index: int): void {
+    if (index >= 0) {
+      this.activeIndex = index;
+    }
+  }
+}
+
+export class ToastItem {
+  id: int;
+  title: string;
+  message: string;
+  variant: string;
+
+  constructor(id: int, title: string, message: string, variant: string) {
+    this.id = id;
+    this.title = title;
+    this.message = message;
+    this.variant = variant;
+  }
+}
+
+export class ToastQueue {
+  queue: ToastItem[] = [];
+  nextId: int = 1;
+
+  push(title: string, message: string, variant: string): int {
+    const id = this.nextId;
+    this.nextId += 1;
+    this.queue.push(new ToastItem(id, title, message, variant));
+    return id;
+  }
+
+  dismiss(id: int): bool {
+    const kept: ToastItem[] = [];
+    let removed = false;
+    for (let i = 0; i < this.queue.length; i++) {
+      if (this.queue[i].id === id) {
+        removed = true;
+      } else {
+        kept.push(this.queue[i]);
+      }
+    }
+    this.queue = kept;
+    return removed;
+  }
+
+  items(): ToastItem[] {
+    return this.queue;
+  }
+
+  clear(): void {
+    this.queue = [];
+  }
+}

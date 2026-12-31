@@ -1,0 +1,430 @@
+// wgpui-kit/src/renderer.ers — eris-wgpu GPU renderer, Window, and App lifecycle.
+
+import {
+  Surface,
+  newSurface,
+  WGPU_BLEND_SOURCE_OVER,
+  WGPU_FILTER_LINEAR,
+  wgpuWindowOpen,
+  wgpuWindowClose,
+  wgpuWindowIsOpen,
+  wgpuWindowPoll,
+  wgpuWindowEventCount,
+  wgpuWindowEventType,
+  wgpuWindowEventA,
+  wgpuWindowEventB,
+  wgpuWindowPresent,
+  wgpuFlush,
+  wgpuDrawCallCount,
+  wgpuResetDrawCallCount,
+  WGPU_EVENT_MOUSE_DOWN,
+  WGPU_EVENT_MOUSE_MOVE,
+} from "eris-wgpu";
+import { Rgba } from "./color.ers";
+import { Theme, activeTheme } from "./theme.ers";
+import { Element } from "./element.ers";
+import { LayoutBox, computeLayout, dispatchClick, dispatchHover } from "./layout.ers";
+import { writePngRgba } from "./png.ers";
+
+function drawBoxRect(s: Surface, x: float64, y: float64, w: float64, h: float64, fill: Rgba, radius: float64, borderW: float64, borderCol: Rgba): void {
+  s.drawRect(
+    x, y, w, h,
+    fill.r, fill.g, fill.b, fill.a,
+    radius, borderW,
+    borderCol.r, borderCol.g, borderCol.b, borderCol.a
+  );
+}
+
+function drawStr(s: Surface, x: float64, y: float64, txt: string, scale: float64, col: Rgba): void {
+  if (txt.length === 0) { return; }
+  s.drawText(x, y, txt, scale, col.r, col.g, col.b, col.a);
+}
+
+function centeredTextY(y: float64, h: float64, scale: float64): float64 {
+  const th = 7.0 * scale;
+  let off = (h - th) * 0.5;
+  if (off < 0.0) { off = 0.0; }
+  return y + off;
+}
+
+function centeredTextX(x: float64, w: float64, txt: string, scale: float64): float64 {
+  const tw = (txt.length * 1.0) * 6.0 * scale;
+  let off = (w - tw) * 0.5;
+  if (off < 4.0) { off = 4.0; }
+  return x + off;
+}
+
+function renderNode(s: Surface, box: LayoutBox, theme: Theme): void {
+  const el = box.element;
+  const c = theme.colors;
+  const k = el.kind;
+
+  if (k === "Card" || k === "Modal" || k === "EmptyState") {
+    const bg = el.hasBg ? el.bgCol : c.card;
+    const bc = el.hasBorderCol ? el.borderCol : c.border;
+    const bw = el.borderW > 0.0 ? el.borderW : 1.0;
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx > 0.0 ? el.radiusPx : theme.radiusLg, bw, bc);
+    if (k === "Modal" && el.labelText.length > 0) {
+      drawStr(s, box.x + el.padLeft, box.y + el.padTop, el.labelText, 1.4, c.cardForeground);
+    }
+    if (k === "EmptyState") {
+      drawStr(s, centeredTextX(box.x, box.w, el.labelText, 1.3), box.y + box.h * 0.38, el.labelText, 1.3, c.foreground);
+      drawStr(s, centeredTextX(box.x, box.w, el.textContent, 1.05), box.y + box.h * 0.58, el.textContent, 1.05, c.mutedForeground);
+    }
+  } else if (k === "Sidebar") {
+    const bg = el.hasBg ? el.bgCol : c.card;
+    const bc = el.hasBorderCol ? el.borderCol : c.border;
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, 0.0, 1.0, bc);
+  } else if (k === "SidebarItem") {
+    const bg = el.isSelected ? c.secondary : (el.hasBg ? el.bgCol : new Rgba(0.0, 0.0, 0.0, 0.0));
+    const fg = el.isSelected ? c.foreground : c.mutedForeground;
+    if (el.isSelected || el.hasBg) {
+      drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx > 0.0 ? el.radiusPx : 5.0, 0.0, c.border);
+    }
+    drawStr(s, box.x + 12.0, centeredTextY(box.y, box.h, el.fontSizePx), el.labelText, el.fontSizePx, fg);
+  } else if (k === "TitleBar") {
+    const bg = el.hasBg ? el.bgCol : c.card;
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, 0.0, 1.0, c.border);
+    if (el.textContent.length > 0 && el.childNodes.length === 0) {
+      drawStr(s, box.x + 16.0, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.foreground);
+    }
+  } else if (k === "StatusBar") {
+    const bg = el.hasBg ? el.bgCol : c.muted;
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, 0.0, 1.0, c.border);
+    if (el.labelText.length > 0) {
+      drawStr(s, box.x + 14.0, centeredTextY(box.y, box.h, el.fontSizePx), el.labelText, el.fontSizePx, c.mutedForeground);
+    }
+    if (el.textContent.length > 0) {
+      const tw = (el.textContent.length) * 6.0 * el.fontSizePx;
+      drawStr(s, box.x + box.w - tw - 14.0, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.mutedForeground);
+    }
+  } else if (k === "Button" || k === "IconButton") {
+    let bg = c.primary;
+    let fg = c.primaryForeground;
+    let bc = c.primary;
+    let bw = 0.0;
+    if (el.variant === "secondary") {
+      bg = c.secondary;
+      fg = c.secondaryForeground;
+    } else if (el.variant === "outline") {
+      bg = c.background;
+      fg = c.foreground;
+      bc = c.input;
+      bw = 1.0;
+    } else if (el.variant === "ghost") {
+      bg = new Rgba(0.0, 0.0, 0.0, 0.0);
+      fg = c.foreground;
+    } else if (el.variant === "danger" || el.variant === "destructive") {
+      bg = c.danger;
+      fg = c.dangerForeground;
+    }
+    if (el.hasBg) { bg = el.bgCol; }
+    if (el.hasFg) { fg = el.fgCol; }
+    if (el.hasBorderCol) { bc = el.borderCol; bw = el.borderW > 0.0 ? el.borderW : 1.0; }
+    if (el.isDisabled) {
+      bg = bg.withAlpha(0.45);
+      fg = fg.withAlpha(0.6);
+    }
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx > 0.0 ? el.radiusPx : theme.radiusMd, bw, bc);
+    const txt = el.labelText.length > 0 ? el.labelText : el.textContent;
+    drawStr(s, centeredTextX(box.x, box.w, txt, el.fontSizePx), centeredTextY(box.y, box.h, el.fontSizePx), txt, el.fontSizePx, fg);
+  } else if (k === "Badge" || k === "Tag") {
+    let bg = c.secondary;
+    let fg = c.secondaryForeground;
+    let bc = c.border;
+    let bw = 0.0;
+    if (el.variant === "outline") {
+      bg = c.background;
+      fg = c.foreground;
+      bw = 1.0;
+    } else if (el.variant === "success") {
+      bg = c.success;
+      fg = c.successForeground;
+    } else if (el.variant === "warning") {
+      bg = c.warning;
+      fg = c.warningForeground;
+    } else if (el.variant === "danger") {
+      bg = c.danger;
+      fg = c.dangerForeground;
+    } else if (el.variant === "info") {
+      bg = c.info;
+      fg = c.infoForeground;
+    }
+    if (el.hasBg) { bg = el.bgCol; }
+    if (el.hasFg) { fg = el.fgCol; }
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx > 0.0 ? el.radiusPx : 5.0, bw, bc);
+    const txt = el.labelText.length > 0 ? el.labelText : el.textContent;
+    drawStr(s, centeredTextX(box.x, box.w, txt, el.fontSizePx), centeredTextY(box.y, box.h, el.fontSizePx), txt, el.fontSizePx, fg);
+  } else if (k === "Checkbox") {
+    const bx = box.x;
+    const by = box.y + (box.h - 16.0) * 0.5;
+    const fill = el.isChecked ? c.primary : c.background;
+    const bc = el.isChecked ? c.primary : c.input;
+    drawBoxRect(s, bx, by, 16.0, 16.0, fill, 4.0, 1.0, bc);
+    if (el.isChecked) {
+      s.drawLine(bx + 4.0, by + 8.0, bx + 7.0, by + 11.5, 2.0, c.primaryForeground.r, c.primaryForeground.g, c.primaryForeground.b, 1.0);
+      s.drawLine(bx + 7.0, by + 11.5, bx + 12.5, by + 5.0, 2.0, c.primaryForeground.r, c.primaryForeground.g, c.primaryForeground.b, 1.0);
+    }
+    drawStr(s, bx + 24.0, centeredTextY(box.y, box.h, el.fontSizePx), el.labelText, el.fontSizePx, c.foreground);
+  } else if (k === "Radio") {
+    const cx = box.x + 8.0;
+    const cy = box.y + box.h * 0.5;
+    s.drawCircle(cx, cy, 8.0, c.input.r, c.input.g, c.input.b, c.input.a, 1.5);
+    if (el.isSelected) {
+      s.drawCircle(cx, cy, 4.2, c.primary.r, c.primary.g, c.primary.b, 1.0, 0.0);
+    }
+    drawStr(s, box.x + 24.0, centeredTextY(box.y, box.h, el.fontSizePx), el.labelText, el.fontSizePx, c.foreground);
+  } else if (k === "Switch") {
+    const sw = 38.0;
+    const sh = 20.0;
+    const sx = box.x;
+    const sy = box.y + (box.h - sh) * 0.5;
+    const track = el.isChecked ? c.primary : c.input;
+    drawBoxRect(s, sx, sy, sw, sh, track, 10.0, 0.0, track);
+    const kx = el.isChecked ? sx + sw - 10.0 : sx + 10.0;
+    s.drawCircle(kx, sy + sh * 0.5, 7.5, c.background.r, c.background.g, c.background.b, 1.0, 0.0);
+    if (el.labelText.length > 0) {
+      drawStr(s, sx + sw + 10.0, centeredTextY(box.y, box.h, el.fontSizePx), el.labelText, el.fontSizePx, c.foreground);
+    }
+  } else if (k === "Slider") {
+    const denom = el.maxValue - el.minValue;
+    let ratio = denom > 0.0001 ? (el.numValue - el.minValue) / denom : 0.0;
+    if (ratio < 0.0) { ratio = 0.0; }
+    if (ratio > 1.0) { ratio = 1.0; }
+    const ty = box.y + (box.h - 6.0) * 0.5;
+    drawBoxRect(s, box.x, ty, box.w, 6.0, c.secondary, 3.0, 0.0, c.secondary);
+    const fillW = box.w * ratio;
+    if (fillW > 2.0) {
+      drawBoxRect(s, box.x, ty, fillW, 6.0, c.primary, 3.0, 0.0, c.primary);
+    }
+    const tx = box.x + fillW;
+    s.drawCircle(tx, box.y + box.h * 0.5, 8.0, c.background.r, c.background.g, c.background.b, 1.0, 0.0);
+    s.drawCircle(tx, box.y + box.h * 0.5, 8.0, c.primary.r, c.primary.g, c.primary.b, 1.0, 1.8);
+  } else if (k === "Progress") {
+    let ratio = el.maxValue > 0.0001 ? el.numValue / el.maxValue : 0.0;
+    if (ratio < 0.0) { ratio = 0.0; }
+    if (ratio > 1.0) { ratio = 1.0; }
+    const rad = box.h * 0.5;
+    drawBoxRect(s, box.x, box.y, box.w, box.h, c.secondary, rad, 0.0, c.secondary);
+    const fw = box.w * ratio;
+    if (fw > 1.0) {
+      const col = el.hasBg ? el.bgCol : c.primary;
+      drawBoxRect(s, box.x, box.y, fw, box.h, col, rad, 0.0, col);
+    }
+  } else if (k === "TextInput") {
+    drawBoxRect(s, box.x, box.y, box.w, box.h, c.background, el.radiusPx > 0.0 ? el.radiusPx : 6.0, 1.0, c.input);
+    const hasText = el.textContent.length > 0;
+    const display = hasText ? el.textContent : el.placeholderText;
+    const col = hasText ? c.foreground : c.mutedForeground;
+    drawStr(s, box.x + 12.0, centeredTextY(box.y, box.h, el.fontSizePx), display, el.fontSizePx, col);
+  } else if (k === "Separator") {
+    drawBoxRect(s, box.x, box.y, box.w, box.h, c.border, 0.0, 0.0, c.border);
+  } else if (k === "Avatar") {
+    const cx = box.x + box.w * 0.5;
+    const cy = box.y + box.h * 0.5;
+    const rad = (box.w < box.h ? box.w : box.h) * 0.5;
+    s.drawCircle(cx, cy, rad, c.secondary.r, c.secondary.g, c.secondary.b, 1.0, 0.0);
+    s.drawCircle(cx, cy, rad, c.border.r, c.border.g, c.border.b, 1.0, 1.0);
+    drawStr(s, centeredTextX(box.x, box.w, el.labelText, el.fontSizePx), centeredTextY(box.y, box.h, el.fontSizePx), el.labelText, el.fontSizePx, c.foreground);
+  } else if (k === "Skeleton") {
+    drawBoxRect(s, box.x, box.y, box.w, box.h, c.secondary, el.radiusPx > 0.0 ? el.radiusPx : 5.0, 0.0, c.secondary);
+  } else if (k === "Alert" || k === "ToastBanner") {
+    let accent = c.border;
+    let bg = c.card;
+    if (el.variant === "success") { accent = c.success; }
+    else if (el.variant === "warning") { accent = c.warning; }
+    else if (el.variant === "danger") { accent = c.danger; }
+    else if (el.variant === "info") { accent = c.info; }
+    if (el.hasBg) { bg = el.bgCol; }
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx > 0.0 ? el.radiusPx : 8.0, 1.0, accent);
+    drawBoxRect(s, box.x, box.y + 6.0, 3.0, box.h - 12.0, accent, 1.5, 0.0, accent);
+    const padX = 14.0;
+    if (el.labelText.length > 0 && el.textContent.length > 0) {
+      drawStr(s, box.x + padX, box.y + 10.0, el.labelText, 1.15, c.foreground);
+      drawStr(s, box.x + padX, box.y + 28.0, el.textContent, 1.0, c.mutedForeground);
+    } else if (el.labelText.length > 0) {
+      drawStr(s, box.x + padX, centeredTextY(box.y, box.h, el.fontSizePx), el.labelText, el.fontSizePx, c.foreground);
+    } else {
+      drawStr(s, box.x + padX, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.foreground);
+    }
+  } else if (k === "Tabs") {
+    drawBoxRect(s, box.x, box.y, box.w, box.h, c.muted, 6.0, 1.0, c.border);
+  } else if (k === "TabItem") {
+    if (el.isSelected) {
+      drawBoxRect(s, box.x, box.y, box.w, box.h, c.background, 4.0, 1.0, c.border);
+    }
+    const fg = el.isSelected ? c.foreground : c.mutedForeground;
+    drawStr(s, centeredTextX(box.x, box.w, el.labelText, el.fontSizePx), centeredTextY(box.y, box.h, el.fontSizePx), el.labelText, el.fontSizePx, fg);
+  } else if (k === "DataTable") {
+    drawBoxRect(s, box.x, box.y, box.w, box.h, c.background, 8.0, 1.0, c.border);
+  } else if (k === "TableHeaderRow") {
+    drawBoxRect(s, box.x, box.y, box.w, box.h, c.muted, 0.0, 1.0, c.border);
+  } else if (k === "TableRow") {
+    s.drawLine(box.x, box.y + box.h, box.x + box.w, box.y + box.h, 1.0, c.border.r, c.border.g, c.border.b, c.border.a);
+  } else if (k === "TableHeaderCell") {
+    drawStr(s, box.x + 4.0, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.mutedForeground);
+  } else if (k === "TableCell") {
+    drawStr(s, box.x + 4.0, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.foreground);
+  } else if (k === "UniformList") {
+    drawBoxRect(s, box.x, box.y, box.w, box.h, c.card, 6.0, 1.0, c.border);
+  } else if (k === "ListRow") {
+    drawStr(s, box.x + 10.0, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.foreground);
+  } else if (k === "Breadcrumb") {
+    drawStr(s, box.x, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.mutedForeground);
+  } else if (k === "Text" || k === "Heading" || k === "CardTitle") {
+    const fg = el.hasFg ? el.fgCol : c.foreground;
+    drawStr(s, box.x + el.padLeft, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, fg);
+  } else if (k === "MutedText" || k === "CardDescription") {
+    const fg = el.hasFg ? el.fgCol : c.mutedForeground;
+    drawStr(s, box.x + el.padLeft, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, fg);
+  } else if (k === "WgpuSurface") {
+    const bc = el.hasBorderCol ? el.borderCol : c.border;
+    drawBoxRect(s, box.x, box.y, box.w, box.h, c.card, el.radiusPx > 0.0 ? el.radiusPx : 6.0, 1.0, bc);
+    const sub = el.embedSurface;
+    if (sub !== null) {
+      const sw = sub.width() * 1.0;
+      const sh = sub.height() * 1.0;
+      if (sw > 0.0 && sh > 0.0) {
+        const sx = box.w / sw;
+        const sy = box.h / sh;
+        s.drawSurface(sub, 0.0, 0.0, sw, sh, sx, 0.0, box.x, 0.0, sy, box.y, 1.0, 1.0, 1.0, 1.0, WGPU_BLEND_SOURCE_OVER, WGPU_FILTER_LINEAR);
+      }
+    }
+  } else if (k === "CanvasElement") {
+    const bg = el.hasBg ? el.bgCol : c.card;
+    const bc = el.hasBorderCol ? el.borderCol : c.border;
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx > 0.0 ? el.radiusPx : 6.0, 1.0, bc);
+    const fn = el.customDrawFn;
+    if (fn !== null) {
+      fn(s, box.x, box.y, box.w, box.h);
+    }
+  } else if (k === "FpsOverlay") {
+    drawBoxRect(s, box.x, box.y, box.w, box.h, c.primary, 5.0, 0.0, c.primary);
+    drawStr(s, centeredTextX(box.x, box.w, el.labelText, el.fontSizePx), centeredTextY(box.y, box.h, el.fontSizePx), el.labelText, el.fontSizePx, c.primaryForeground);
+  } else if (el.hasBg || el.borderW > 0.0) {
+    const bg = el.hasBg ? el.bgCol : new Rgba(0.0, 0.0, 0.0, 0.0);
+    const bc = el.hasBorderCol ? el.borderCol : c.border;
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx, el.borderW, bc);
+  }
+
+  for (let i = 0; i < box.children.length; i++) {
+    renderNode(s, box.children[i], theme);
+  }
+}
+
+export function renderLayout(surface: Surface, box: LayoutBox, theme: Theme): void {
+  renderNode(surface, box, theme);
+}
+
+export class WindowOptions {
+  title: string;
+  width: int;
+  height: int;
+  resizable: bool = true;
+
+  constructor(title: string, width: int, height: int) {
+    this.title = title;
+    this.width = width;
+    this.height = height;
+  }
+}
+
+export class Window {
+  options: WindowOptions;
+  theme: Theme;
+  lastLayout: LayoutBox? = null;
+  lastDrawCalls: int = 0;
+
+  constructor(options: WindowOptions, theme: Theme) {
+    this.options = options;
+    this.theme = theme;
+  }
+
+  renderToSurface(root: Element): Surface {
+    const w = this.options.width;
+    const h = this.options.height;
+    const surf = newSurface(w, h);
+    const bg = this.theme.colors.background;
+    surf.clear(bg.r, bg.g, bg.b, bg.a);
+    wgpuResetDrawCallCount();
+    const layout = computeLayout(root, w * 1.0, h * 1.0);
+    this.lastLayout = layout;
+    renderLayout(surf, layout, this.theme);
+    wgpuFlush();
+    this.lastDrawCalls = wgpuDrawCallCount();
+    return surf;
+  }
+
+  captureToPng(root: Element, path: string): int {
+    const surf = this.renderToSurface(root);
+    const rgba = surf.readRgba();
+    writePngRgba(path, surf.width(), surf.height(), rgba);
+    const draws = this.lastDrawCalls;
+    surf.dispose();
+    return draws;
+  }
+
+  handleClick(px: float64, py: float64): bool {
+    const lay = this.lastLayout;
+    if (lay === null) { return false; }
+    return dispatchClick(lay, px, py);
+  }
+
+  handleHover(px: float64, py: float64): string {
+    const lay = this.lastLayout;
+    if (lay === null) { return ""; }
+    return dispatchHover(lay, px, py);
+  }
+}
+
+export class App {
+  theme: Theme;
+
+  constructor(theme: Theme) {
+    this.theme = theme;
+  }
+
+  openWindow(opts: WindowOptions): Window {
+    return new Window(opts, this.theme);
+  }
+
+  runWindow(opts: WindowOptions, buildFn: () => Element): void {
+    const opened = wgpuWindowOpen(opts.title, opts.width, opts.height, opts.resizable);
+    if (!opened) {
+      throw new Error("wgpui-kit: failed to open OS window via eris-wgpu");
+    }
+    const win = this.openWindow(opts);
+    const surf = newSurface(opts.width, opts.height);
+    while (wgpuWindowIsOpen()) {
+      const alive = wgpuWindowPoll();
+      if (!alive) { break; }
+      const n = wgpuWindowEventCount();
+      for (let i = 0; i < n; i++) {
+        const et = wgpuWindowEventType(i);
+        const ea = wgpuWindowEventA(i) * 1.0;
+        const eb = wgpuWindowEventB(i) * 1.0;
+        if (et === WGPU_EVENT_MOUSE_DOWN) {
+          win.handleClick(ea, eb);
+        } else if (et === WGPU_EVENT_MOUSE_MOVE) {
+          win.handleHover(ea, eb);
+        }
+      }
+      const root = buildFn();
+      const bg = this.theme.colors.background;
+      surf.clear(bg.r, bg.g, bg.b, bg.a);
+      wgpuResetDrawCallCount();
+      const layout = computeLayout(root, opts.width * 1.0, opts.height * 1.0);
+      win.lastLayout = layout;
+      renderLayout(surf, layout, this.theme);
+      wgpuFlush();
+      win.lastDrawCalls = wgpuDrawCallCount();
+      wgpuWindowPresent(surf.id);
+    }
+    surf.dispose();
+    wgpuWindowClose();
+  }
+}
+
+export function wgpuiInit(): App {
+  return new App(activeTheme());
+}

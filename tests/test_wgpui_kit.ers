@@ -1,0 +1,225 @@
+// tests/test_wgpui_kit.ers — Comprehensive unit & GPU rendering test suite for wgpui-kit.
+
+import { newSurface, Surface, wgpuShutdown } from "eris-wgpu";
+import {
+  WGPUI_KIT_VERSION,
+  rgba,
+  hexColor,
+  hsla,
+  THEME_LIGHT,
+  THEME_DARK,
+  themeLight,
+  themeDark,
+  setThemeMode,
+  activeTheme,
+  createEntity,
+  FocusManager,
+  ActionRegistry,
+  InputState,
+  ListState,
+  TabState,
+  ToastQueue,
+  div,
+  Div,
+  hstack,
+  HStack,
+  vstack,
+  VStack,
+  spacer,
+  button,
+  Button,
+  badge,
+  Badge,
+  card,
+  Card,
+  text,
+  Text,
+  heading,
+  checkbox,
+  toggleSwitch,
+  radio,
+  slider,
+  progress,
+  textInput,
+  alert,
+  tabs,
+  dataTable,
+  wgpuSurface,
+  canvasElement,
+  fpsOverlay,
+  computeLayout,
+  hitTest,
+  dispatchClick,
+  dispatchHover,
+  WindowOptions,
+  wgpuiInit,
+} from "../src/lib.ers";
+
+let gPassed: int = 0;
+let gFailed: int = 0;
+
+function check(cond: bool, name: string): void {
+  if (cond) {
+    gPassed += 1;
+    console.log(`PASS: ${name}`);
+  } else {
+    gFailed += 1;
+    console.log(`FAIL: ${name}`);
+  }
+}
+
+// 1. Version & color
+check(WGPUI_KIT_VERSION === "0.1.0", "version is 0.1.0");
+const red = hexColor("#ff0000");
+check(red.r > 0.99 && red.g < 0.01 && red.b < 0.01, "hexColor #ff0000");
+check(red.toHex() === "#ff0000", "Rgba.toHex roundtrip");
+const shortC = hexColor("#0f0");
+check(shortC.g > 0.99 && shortC.r < 0.01, "hexColor 3-digit #0f0");
+const blended = rgba(1.0, 0.0, 0.0, 1.0).blend(rgba(0.0, 0.0, 1.0, 1.0), 0.5);
+check(blended.r > 0.45 && blended.b > 0.45 && blended.g < 0.05, "Rgba.blend 0.5");
+const hslC = hsla(120.0, 1.0, 0.5, 1.0);
+check(hslC.g > 0.95 && hslC.r < 0.05 && hslC.b < 0.05, "hsla pure green");
+
+// 2. Theme switching
+const light = themeLight();
+const dark = themeDark();
+check(light.mode === THEME_LIGHT && light.colors.background.r > 0.99, "themeLight bg is white");
+check(dark.mode === THEME_DARK && dark.colors.background.r < 0.1, "themeDark bg is zinc-950");
+setThemeMode(THEME_DARK);
+check(activeTheme().mode === THEME_DARK, "setThemeMode dark");
+setThemeMode(THEME_LIGHT);
+check(activeTheme().mode === THEME_LIGHT, "setThemeMode light");
+
+// 3. Reactive state primitives
+const counter = createEntity<int>(10);
+let observedVal = -1;
+counter.observe((v: int): void => {
+  observedVal = v;
+});
+counter.update((v: int): int => v + 5);
+check(counter.read() === 15 && observedVal === 15 && counter.version() === 1, "Entity update + observe");
+
+const fm = new FocusManager();
+fm.register("name", 0);
+fm.register("email", 1);
+fm.register("submit", 2);
+check(fm.focusNext() === "name", "FocusManager first");
+check(fm.focusNext() === "email", "FocusManager next");
+check(fm.focusPrev() === "name", "FocusManager prev");
+check(fm.isFocused("name"), "FocusManager isFocused");
+
+const ar = new ActionRegistry();
+let saved = false;
+ar.registerAction("app.save", (): void => { saved = true; });
+ar.bindKey("Ctrl+S", "app.save");
+check(ar.dispatchKey("Ctrl+S") && saved, "ActionRegistry dispatchKey");
+
+const inp = new InputState("er", "search...");
+inp.insertText("is");
+check(inp.value === "eris", "InputState insertText");
+inp.backspace();
+check(inp.value === "eri", "InputState backspace");
+
+const ls = new ListState(100000, 30.0, 300.0);
+ls.scrollToIndex(500);
+check(ls.visibleStart() === 500 && ls.visibleEnd() === 510, "ListState virtual window");
+
+const ts = new TabState(0);
+ts.select(2);
+check(ts.activeIndex === 2, "TabState select");
+
+const tq = new ToastQueue();
+const tid = tq.push("Saved", "Build complete", "success");
+check(tq.items().length === 1 && tq.dismiss(tid) && tq.items().length === 0, "ToastQueue push/dismiss");
+
+// 4. JSX == Fluent Chained Method equivalence
+const jsxTree = (
+  <VStack id="root" width={400} height={240} gap={8} p={12}>
+    <Card id="card">
+      <HStack gap={6}>
+        <Button id="ok" label="Apply" />
+        <Badge id="st" label="READY" />
+      </HStack>
+      <Text text="Zero-VDOM JSX" />
+    </Card>
+  </VStack>
+);
+
+const chainTree = vstack().id("root").width(400.0).height(240.0).gap(8.0).p(12.0).child(
+  card().id("card").child(
+    hstack().gap(6.0)
+      .child(button("Apply").id("ok"))
+      .child(badge("READY").id("st"))
+  ).child(text("Zero-VDOM JSX"))
+);
+
+check(jsxTree.toDebugString() === chainTree.toDebugString(), "JSX === chained method debug tree");
+check(jsxTree.nodeCount() === 6, "tree nodeCount === 6");
+
+// 5. Layout, HitTest & Event Dispatch
+let clicked = false;
+const clickTree = vstack().w(400.0).h(200.0).p(10.0).gap(10.0)
+  .child(button("Run").id("run-btn").w(120.0).h(40.0).onClick((): void => { clicked = true; }))
+  .child(spacer())
+  .child(button("Disabled").id("dis-btn").w(120.0).h(40.0).disabled(true));
+
+const laid = computeLayout(clickTree, 400.0, 200.0);
+const hit = hitTest(laid, 30.0, 25.0);
+let hitId = "";
+if (hit !== null) {
+  hitId = hit.element.elemId;
+}
+check(hitId === "run-btn", "hitTest hits run-btn");
+check(dispatchHover(laid, 30.0, 25.0) === "run-btn", "dispatchHover returns run-btn");
+check(dispatchClick(laid, 30.0, 25.0) && clicked, "dispatchClick fires onClick");
+check(!dispatchClick(laid, 30.0, 170.0), "dispatchClick ignores disabled button");
+
+// 6. Real Vulkan GPU rendering via eris-wgpu (including WgpuSurface & CanvasElement)
+const embedded = newSurface(160, 80);
+embedded.clear(0.08, 0.14, 0.24, 1.0);
+embedded.drawCircle(80.0, 40.0, 24.0, 0.94, 0.25, 0.37, 1.0, 0.0);
+
+let canvasCalled = false;
+const gpuRoot = vstack().w(640.0).h(400.0).p(16.0).gap(10.0)
+  .child(heading("wgpui-kit GPU Test"))
+  .child(hstack().gap(8.0)
+    .child(button("Primary").variantName("primary"))
+    .child(button("Outline").variantName("outline"))
+    .child(badge("OK").variantName("success"))
+  )
+  .child(hstack().gap(12.0)
+    .child(checkbox("Enable GPU", true))
+    .child(toggleSwitch("Dark Mode", false))
+    .child(radio("Vulkan", true))
+  )
+  .child(slider(65.0, 0.0, 100.0).w(240.0))
+  .child(progress(72.0, 100.0).w(240.0))
+  .child(textInput("hello wgpui", "placeholder").w(260.0))
+  .child(tabs(["Overview", "GPU", "Logs"], 1).w(320.0))
+  .child(alert("Status", "Vulkan renderer active", "info").w(360.0))
+  .child(dataTable(["Key", "Value"], [["backend", "wgpu"], ["theme", "zinc"]]).w(360.0))
+  .child(hstack().gap(12.0)
+    .child(wgpuSurface(embedded))
+    .child(canvasElement(160.0, 80.0, (s: Surface, x: float64, y: float64, w: float64, h: float64): void => {
+      canvasCalled = true;
+      s.drawLine(x + 12.0, y + h - 12.0, x + w - 12.0, y + 12.0, 2.5, 0.09, 0.09, 0.11, 1.0);
+    }))
+    .child(fpsOverlay(60.0, 42))
+  );
+
+const app = wgpuiInit();
+const win = app.openWindow(new WindowOptions("wgpui-kit test", 640, 400));
+const outSurf = win.renderToSurface(gpuRoot);
+const rgbaBuf = outSurf.readRgba();
+check(canvasCalled, "CanvasElement customDrawFn executed");
+check(win.lastDrawCalls > 15, `GPU drawCalls > 15 (got ${win.lastDrawCalls})`);
+check(rgbaBuf.length === 640 * 400 * 4, "RGBA readback buffer size exact");
+
+outSurf.dispose();
+embedded.dispose();
+wgpuShutdown();
+
+console.log(`SUMMARY: ${gPassed} passed, ${gFailed} failed`);
+if (gFailed > 0) {
+  throw new Error(`test_wgpui_kit failed: ${gFailed} failure(s)`);
+}

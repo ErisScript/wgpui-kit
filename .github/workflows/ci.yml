@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-linux:
+    runs-on: ubuntu-24.04
+    env:
+      ERIS_VERSION: v1.3.3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system packages (Vulkan software rasterizer)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers curl ca-certificates
+
+      - name: Download ErisScript All-in-One compiler package
+        run: |
+          mkdir -p "$RUNNER_TEMP/eris"
+          curl -fSL "https://github.com/ErisScript/erisscript/releases/download/${ERIS_VERSION}/erisscript-linux-x64.tar.gz" \
+            -o "$RUNNER_TEMP/eris.tar.gz"
+          tar -xzf "$RUNNER_TEMP/eris.tar.gz" -C "$RUNNER_TEMP/eris"
+          ERIS_BIN="$(find "$RUNNER_TEMP/eris" -type f -name eris | head -n 1)"
+          chmod +x "$ERIS_BIN"
+          echo "ERIS_BIN=$ERIS_BIN" >> "$GITHUB_ENV"
+
+      - name: Install eris-wgpu from Eris Registry and fetch prebuilt runtime
+        run: |
+          export ERIS_HOME="$RUNNER_TEMP/eris-home"
+          echo "ERIS_HOME=$ERIS_HOME" >> "$GITHUB_ENV"
+          "$ERIS_BIN" install
+          WGPU_PKG_DIR="$(find "$ERIS_HOME/store/registry" -maxdepth 1 -type d -name 'eris-wgpu-*' | head -n 1)"
+          test -f "$WGPU_PKG_DIR/prebuilt/linux-x86_64/liberis_wgpu.a"
+          echo "WGPU_PKG_DIR=$WGPU_PKG_DIR" >> "$GITHUB_ENV"
+          bash "$WGPU_PKG_DIR/scripts/fetch-prebuilt.sh"
+
+      - name: Build and run tests/test_wgpui_kit.ers
+        run: |
+          "$ERIS_BIN" build "$GITHUB_WORKSPACE/tests/test_wgpui_kit.ers" --release \
+            -I "$WGPU_PKG_DIR/native" -I "$WGPU_PKG_DIR/native/vendor" \
+            -L "$WGPU_PKG_DIR/prebuilt/linux-x86_64" \
+            --link eris_wgpu --link wgpu_native \
+            -o "$RUNNER_TEMP/test_wgpui_kit"
+          LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/test_wgpui_kit"
+
+      - name: Build and run examples/showcase_app.ers
+        run: |
+          "$ERIS_BIN" build "$GITHUB_WORKSPACE/examples/showcase_app.ers" --release \
+            -I "$WGPU_PKG_DIR/native" -I "$WGPU_PKG_DIR/native/vendor" \
+            -L "$WGPU_PKG_DIR/prebuilt/linux-x86_64" \
+            --link eris_wgpu --link wgpu_native \
+            -o "$RUNNER_TEMP/showcase_app"
+          LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/showcase_app" "$RUNNER_TEMP/wgpui_kit_showcase.png"
+          test -s "$RUNNER_TEMP/wgpui_kit_showcase.png"
