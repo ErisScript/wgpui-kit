@@ -87,6 +87,7 @@ export {
   slider, Slider,
   progress, Progress,
   textInput, TextInput,
+  textArea, TextArea,
   card, Card,
   cardHeader, CardHeader,
   cardTitle, CardTitle,
@@ -113,6 +114,23 @@ export {
   canvasElement, CanvasElement,
   fpsOverlay, FpsOverlay,
 } from "./components.ers";
+
+export {
+  isExtendCp,
+  isRegionalIndicatorCp,
+  graphemeBoundaries,
+  prevGraphemeStart,
+  nextGraphemeEnd,
+  WORD_SPACE,
+  WORD_LATIN,
+  WORD_CJK,
+  WORD_OTHER,
+  wordClassCp,
+  TextEdit,
+  isNoBreakBeforeCp,
+  isNoBreakAfterCp,
+  wrapTextLines,
+} from "./text_edit.ers";
 
 export { writePngRgba } from "./png.ers";
 

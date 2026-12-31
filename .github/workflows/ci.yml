@@ -50,6 +50,15 @@ jobs:
             -o "$RUNNER_TEMP/test_wgpui_kit"
           LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/test_wgpui_kit"
 
+      - name: Build and run tests/test_text_edit.ers
+        run: |
+          "$ERIS_BIN" build "$GITHUB_WORKSPACE/tests/test_text_edit.ers" --release \
+            -I "$WGPU_PKG_DIR/native" -I "$WGPU_PKG_DIR/native/vendor" \
+            -L "$WGPU_PKG_DIR/prebuilt/linux-x86_64" \
+            --link eris_wgpu --link wgpu_native \
+            -o "$RUNNER_TEMP/test_text_edit"
+          LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/test_text_edit"
+
       - name: Build and run examples/showcase_app.ers
         run: |
           "$ERIS_BIN" build "$GITHUB_WORKSPACE/examples/showcase_app.ers" --release \

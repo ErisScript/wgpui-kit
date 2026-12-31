@@ -67,7 +67,7 @@ function intrinsicWidth(el: Element): float64 {
   }
   if (k === "Avatar") { return el.minWidthPx > 0.0 ? el.minWidthPx : 32.0; }
   if (k === "Separator") { return el.direction === DIR_ROW ? 1.0 : 0.0; }
-  if (k === "Slider" || k === "Progress" || k === "TextInput" || k === "Skeleton") {
+  if (k === "Slider" || k === "Progress" || k === "TextInput" || k === "TextArea" || k === "Skeleton") {
     return el.minWidthPx > 0.0 ? el.minWidthPx : 160.0;
   }
   if (k === "WgpuSurface" || k === "CanvasElement") {
@@ -115,6 +115,7 @@ function intrinsicHeight(el: Element): float64 {
   if (k === "Slider") { return 22.0; }
   if (k === "Progress") { return 10.0; }
   if (k === "TextInput") { return 34.0; }
+  if (k === "TextArea") { return el.minHeightPx > 0.0 ? el.minHeightPx : 96.0; }
   if (k === "Separator") { return el.direction === DIR_ROW ? 0.0 : 1.0; }
   if (k === "Avatar") { return el.minHeightPx > 0.0 ? el.minHeightPx : 32.0; }
   if (k === "Skeleton") { return el.minHeightPx > 0.0 ? el.minHeightPx : 18.0; }

@@ -100,6 +100,13 @@ export function TextInput(): Element {
   return new Element("TextInput").h(34.0).rounded(6.0).fontSize(1.15);
 }
 
+export function textArea(value: string, placeholder: string): Element {
+  return new Element("TextArea").text(value).placeholder(placeholder).h(96.0).rounded(6.0).fontSize(1.15);
+}
+export function TextArea(): Element {
+  return new Element("TextArea").h(96.0).rounded(6.0).fontSize(1.15);
+}
+
 // --- Cards & Surfaces ---
 export function card(): Element {
   return new Element("Card").flexCol().p(16.0).gap(10.0).rounded(8.0).borderWidth(1.0);
