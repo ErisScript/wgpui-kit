@@ -6,6 +6,8 @@ import {
   WGPU_BLEND_SOURCE_OVER,
   WGPU_FILTER_LINEAR,
   wgpuWindowOpen,
+  wgpuIsWeb,
+  wgpuWebSetFrame,
   wgpuWindowClose,
   wgpuWindowIsOpen,
   wgpuWindowPoll,
@@ -419,6 +421,7 @@ export class WebAppSession {
         this.win.options.height = eb;
         this.surf.dispose();
         this.surf = newSurface(ea, eb);
+        this.app.activeSurf = [this.surf];
       }
     }
     const root = this.buildFn();
@@ -444,6 +447,9 @@ export class WebAppSession {
 
 export class App {
   theme: Theme;
+  // Most recently opened window / surface (arrays because ErisScript globals/fields cannot be nullable-compared).
+  activeWin: Window[] = [];
+  activeSurf: Surface[] = [];
 
   constructor(theme: Theme) {
     this.theme = theme;
@@ -460,16 +466,28 @@ export class App {
     }
     const win = this.openWindow(opts);
     const surf = newSurface(opts.width, opts.height);
+    this.activeWin = [win];
+    this.activeSurf = [surf];
     return new WebAppSession(this, win, surf, buildFn);
   }
 
   runWindow(opts: WindowOptions, buildFn: () => Element): void {
+    if (wgpuIsWeb()) {
+      // Web: cannot block. Register the per-frame callback (requestAnimationFrame) and return.
+      const sess = this.startWeb(opts, buildFn);
+      wgpuWebSetFrame((dtMs: float64): int => {
+        return sess.frame() ? 1 : 0;
+      });
+      return;
+    }
     const opened = wgpuWindowOpen(opts.title, opts.width, opts.height, opts.resizable);
     if (!opened) {
       throw new Error("wgpui-kit: failed to open OS window via eris-wgpu");
     }
     const win = this.openWindow(opts);
     const surf = newSurface(opts.width, opts.height);
+    this.activeWin = [win];
+    this.activeSurf = [surf];
     let mouseX: float64 = 0.0;
     let mouseY: float64 = 0.0;
     while (wgpuWindowIsOpen()) {

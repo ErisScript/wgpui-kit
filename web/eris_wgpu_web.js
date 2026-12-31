@@ -1922,7 +1922,7 @@ export async function loadErisWgpuApp(wasmSource, options = {}) {
   let lastTs = 0;
 
   const step = (dtMs = 16.666) => {
-    const fn = instance.exports.web_frame;
+    const fn = instance.exports.web_frame || instance.exports.eris_web_frame;
     const rc = typeof fn === "function" ? fn(dtMs) : 0;
     flushLogs();
     return rc;

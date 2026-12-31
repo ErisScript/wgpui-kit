@@ -7,4 +7,4 @@ license = "MIT"
 repository = "https://github.com/ErisScript/wgpui-kit"
 
 [dependencies]
-eris-wgpu = "0.3.0"
+eris-wgpu = "0.4.0"

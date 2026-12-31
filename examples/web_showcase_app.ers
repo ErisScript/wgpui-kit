@@ -42,7 +42,7 @@ import {
   canvasElement,
   fpsOverlay,
   WindowOptions,
-  WebAppSession,
+  App,
   Element,
   wgpuiInit,
 } from "../src/lib.ers";
@@ -60,7 +60,7 @@ let gTime: float64 = 0.0;
 let gDraws: int = 0;
 let gAdapter: string = "";
 let gGpuBoxes: Surface[] = [];
-let gSessions: WebAppSession[] = [];
+let gApps: App[] = [];
 
 function renderGpuBox(t: float64): void {
   if (gGpuBoxes.length === 0) { return; }
@@ -77,9 +77,9 @@ function renderGpuBox(t: float64): void {
 function buildUI(): Element {
   setThemeMode(gThemeMode);
   const theme = activeTheme();
-  if (gSessions.length > 0) {
-    gSessions[0].app.theme = theme;
-    gSessions[0].win.theme = theme;
+  if (gApps.length > 0 && gApps[0].activeWin.length > 0) {
+    gApps[0].theme = theme;
+    gApps[0].activeWin[0].theme = theme;
   }
   const hasBox = gGpuBoxes.length > 0;
   const themeLabel = gThemeMode === THEME_LIGHT ? "Dark Mode" : "Light Mode";
@@ -191,27 +191,23 @@ function buildUI(): Element {
     .child(statusBar(`Adapter: ${gAdapter}`, `${W}x${H}  |  Zero VDOM  |  Web`));
 }
 
-export function web_init(): int {
-  if (gSessions.length > 0) { return 0; }
+// Identical entry point for desktop and Web: `App.runWindow` blocks on desktop and, on the Web,
+// registers the per-frame callback (driven by requestAnimationFrame) and returns immediately.
+function main(): void {
   gAdapter = wgpuAdapterInfo();
   gGpuBoxes.push(newSurface(296, 106));
   renderGpuBox(0.0);
   const app = wgpuiInit();
-  const opts = new WindowOptions(`wgpui-kit v${WGPUI_KIT_VERSION} Web`, W, H);
-  gSessions.push(app.startWeb(opts, buildUI));
-  return 0;
+  gApps.push(app);
+  const opts = new WindowOptions(`wgpui-kit v${WGPUI_KIT_VERSION}`, W, H);
+  app.runWindow(opts, buildUIFrame);
 }
 
-export function web_frame(dtMs: float64): int {
-  if (gSessions.length === 0) { web_init(); }
-  if (gSessions.length === 0) { return 0; }
-  if (gSwitchOn) {
-    gTime = gTime + dtMs * 0.001;
-  }
+function buildUIFrame(): Element {
+  if (gSwitchOn) { gTime = gTime + 0.016; }
   renderGpuBox(gTime);
-  gSessions[0].frame();
-  gDraws = gSessions[0].win.lastDrawCalls;
-  return gDraws;
+  if (gApps.length > 0 && gApps[0].activeWin.length > 0) { gDraws = gApps[0].activeWin[0].lastDrawCalls; }
+  return buildUI();
 }
 
 export function web_theme_mode(): int {
@@ -223,12 +219,12 @@ export function web_click_count(): int {
 }
 
 export function web_bg_pixel(): int {
-  if (gSessions.length === 0) { return -1; }
-  const px = gSessions[0].surf.readRgba();
+  if (gApps.length === 0 || gApps[0].activeSurf.length === 0) { return -1; }
+  const px = gApps[0].activeSurf[0].readRgba();
   // Sample top-right background pixel (inside main content margin)
   const off = (60 * W + 1020) * 4;
   if (off + 2 >= px.length) { return -1; }
   return (px[off] + 0) + (px[off + 1] + 0) + (px[off + 2] + 0);
 }
 
-function main(): void {}
+main();

@@ -180,3 +180,8 @@ python3 -m http.server 8080 --directory web
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+### Same code on desktop and Web
+
+`app.runWindow(opts, buildFn)` blocks on desktop and, on the Web, registers the frame callback and returns (see `examples/web_showcase_app.ers`).
+Requires eris-wgpu 0.4.0 and ErisScript >= v1.4.3.
