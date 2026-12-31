@@ -69,7 +69,7 @@ function check(cond: bool, name: string): void {
 }
 
 // 1. Version & color
-check(WGPUI_KIT_VERSION === "0.1.0", "version is 0.1.0");
+check(WGPUI_KIT_VERSION === "0.2.0", "version is 0.2.0");
 const red = hexColor("#ff0000");
 check(red.r > 0.99 && red.g < 0.01 && red.b < 0.01, "hexColor #ff0000");
 check(red.toHex() === "#ff0000", "Rgba.toHex roundtrip");
