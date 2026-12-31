@@ -1,0 +1,228 @@
+// examples/catalog_app.ers — Reference application #1 (Roadmap #40):
+// a theme-switchable component catalog for wgpui-kit.
+//
+// Builds the same catalog tree (buttons, badges, form controls, tabs,
+// data table, alerts, layout primitives) under the Light and Dark themes
+// and captures each render to a PNG, so the whole component set can be
+// reviewed side by side per theme. Headless: no OS window is opened.
+//
+// Usage (from the repo root):
+//   eris build examples/catalog_app.ers --release \
+//     -I <eris-wgpu>/native -I <eris-wgpu>/native/vendor \
+//     -L <eris-wgpu>/prebuilt/<platform> --link eris_wgpu --link wgpu_native \
+//     -o catalog_app
+//   ./catalog_app [light|dark|both]        (default: both)
+// Output: docs/images/catalog_light.png, docs/images/catalog_dark.png
+
+import { args } from "std:process";
+import { wgpuAdapterInfo, wgpuShutdown } from "eris-wgpu";
+import {
+  THEME_LIGHT,
+  THEME_DARK,
+  setThemeMode,
+  activeTheme,
+  hstack,
+  vstack,
+  spacer,
+  heading,
+  text,
+  mutedText,
+  button,
+  iconButton,
+  badge,
+  tag,
+  checkbox,
+  toggleSwitch,
+  radio,
+  slider,
+  progress,
+  textInput,
+  card,
+  cardTitle,
+  cardDescription,
+  separator,
+  avatar,
+  skeleton,
+  alert,
+  tabs,
+  sidebar,
+  sidebarItem,
+  titleBar,
+  statusBar,
+  breadcrumb,
+  dataTable,
+  uniformList,
+  splitPane,
+  toastBanner,
+  emptyState,
+  Element,
+  WindowOptions,
+  wgpuiInit,
+} from "../src/lib.ers";
+
+function buildCatalog(themeName: string): Element {
+  const t = activeTheme();
+  return vstack().w(1080.0).h(880.0).bg(t.colors.background)
+    .child(
+      titleBar(`wgpui-kit Component Catalog — ${themeName} Theme`)
+        .child(hstack().gap(10.0).itemsCenter()
+          .child(badge("Roadmap #40").variantName("outline"))
+          .child(text("Reference App 1 / 4").fontSize(1.2))
+        )
+        .child(hstack().gap(8.0).itemsCenter()
+          .child(badge(themeName).variantName("secondary"))
+          .child(avatar("WG"))
+        )
+    )
+    .child(
+      hstack().flexGrow(1.0).gap(0.0)
+        .child(
+          sidebar(200.0)
+            .child(mutedText("CATALOG").px(10.0).h(22.0))
+            .child(sidebarItem("Buttons & Badges", true))
+            .child(sidebarItem("Form Controls", false))
+            .child(sidebarItem("Data Display", false))
+            .child(sidebarItem("Feedback", false))
+            .child(sidebarItem("Layout", false))
+            .child(separator(false).h(1.0))
+            .child(mutedText("REFERENCE APPS").px(10.0).h(22.0))
+            .child(sidebarItem("1. Component Catalog", true))
+            .child(sidebarItem("2. Markdown Notes", false))
+            .child(sidebarItem("3. Code Editor", false))
+            .child(sidebarItem("4. System Monitor", false))
+            .child(spacer())
+            .child(badge("wgpui-kit 0.2.0").variantName("secondary").wFull())
+        )
+        .child(
+          vstack().flexGrow(1.0).p(20.0).gap(14.0)
+            .child(vstack().gap(4.0)
+              .child(breadcrumb(["wgpui-kit", "Reference Apps", "Component Catalog"]))
+              .child(heading("Component Catalog"))
+              .child(mutedText("Every component below is rendered from the same tree in both themes — switch with the CLI argument."))
+            )
+            .child(
+              hstack().gap(14.0)
+                .child(
+                  card().flexGrow(1.0)
+                    .child(cardTitle("Buttons & Badges"))
+                    .child(cardDescription("Variants follow the active theme tokens"))
+                    .child(hstack().gap(8.0).itemsCenter()
+                      .child(button("Primary").variantName("primary").w(96.0))
+                      .child(button("Secondary").variantName("secondary").w(108.0))
+                      .child(button("Outline").variantName("outline").w(94.0))
+                      .child(iconButton("+"))
+                      .child(iconButton("?"))
+                    )
+                    .child(hstack().gap(8.0).itemsCenter()
+                      .child(badge("default").variantName("secondary"))
+                      .child(badge("outline").variantName("outline"))
+                      .child(badge("success").variantName("success"))
+                      .child(badge("warning").variantName("warning"))
+                      .child(badge("info").variantName("info"))
+                    )
+                    .child(hstack().gap(8.0).itemsCenter()
+                      .child(tag("gpu"))
+                      .child(tag("retained"))
+                      .child(tag("zero-vdom"))
+                    )
+                )
+                .child(
+                  card().flexGrow(1.0)
+                    .child(cardTitle("Form Controls"))
+                    .child(cardDescription("Retained state, immediate GPU draw"))
+                    .child(textInput("catalog query", "Search components...").wFull())
+                    .child(hstack().gap(16.0).itemsCenter()
+                      .child(checkbox("Enabled", true))
+                      .child(checkbox("Disabled", false))
+                      .child(toggleSwitch("Dark aware", true))
+                    )
+                    .child(hstack().gap(16.0).itemsCenter()
+                      .child(radio("Light", false))
+                      .child(radio("Dark", false))
+                      .child(radio("Auto", true))
+                    )
+                    .child(slider(64.0, 0.0, 100.0).wFull())
+                    .child(progress(72.0, 100.0).wFull())
+                )
+            )
+            .child(
+              hstack().gap(14.0)
+                .child(
+                  card().flexGrow(1.0)
+                    .child(cardTitle("Data Display"))
+                    .child(cardDescription("Tabs and tables"))
+                    .child(tabs(["Overview", "Tokens", "Events"], 0).w(360.0))
+                    .child(
+                      dataTable(
+                        ["Component", "Kind", "Themed"],
+                        [
+                          ["Button", "action", "yes"],
+                          ["DataTable", "data", "yes"],
+                          ["Slider", "input", "yes"],
+                          ["Toast", "feedback", "yes"],
+                        ]
+                      ).wFull()
+                    )
+                )
+                .child(
+                  card().flexGrow(1.0)
+                    .child(cardTitle("Feedback"))
+                    .child(cardDescription("Alerts, toasts, placeholders"))
+                    .child(alert("Catalog rendered", "Both themes captured to docs/images", "info").wFull())
+                    .child(alert("Heads up", "Modal is interactive-only and not shown", "warning").wFull())
+                    .child(toastBanner("Saved", "catalog_dark.png written", "success").wFull())
+                    .child(hstack().gap(10.0).itemsCenter()
+                      .child(avatar("ES"))
+                      .child(skeleton(180.0, 14.0))
+                      .child(skeleton(96.0, 14.0))
+                    )
+                )
+            )
+            .child(
+              card()
+                .child(cardTitle("Layout"))
+                .child(cardDescription("Split pane and uniform list"))
+                .child(
+                  splitPane(
+                    vstack().gap(4.0).p(10.0)
+                      .child(text("Navigation").fontSize(1.2))
+                      .child(mutedText("splitPane left, fixed 300px")),
+                    vstack().gap(4.0).p(10.0)
+                      .child(text("Content").fontSize(1.2))
+                      .child(uniformList(["row 0", "row 1", "row 2", "row 3"], 0, 4, 22.0).wFull()),
+                    300.0
+                  ).wFull().h(132.0)
+                )
+                .child(emptyState("Nothing else", "The catalog covers every factory exported by src/lib.ers on main."))
+            )
+        )
+    )
+    .child(statusBar(`Theme: ${themeName}`, "1080x880  |  catalog_app  |  Roadmap #40"));
+}
+
+function renderTheme(mode: int, themeName: string, outPath: string): void {
+  setThemeMode(mode);
+  const root = buildCatalog(themeName);
+  const app = wgpuiInit();
+  const win = app.openWindow(new WindowOptions(`wgpui-kit catalog (${themeName})`, 1080, 880));
+  const draws = win.captureToPng(root, outPath);
+  console.log(`Captured ${outPath} (${draws} draw calls, theme=${themeName})`);
+}
+
+function main(): void {
+  const cli = args;
+  const which = cli.length > 0 ? cli[0] : "both";
+  if (which === "light" || which === "both") {
+    renderTheme(THEME_LIGHT, "Light", "docs/images/catalog_light.png");
+  }
+  if (which === "dark" || which === "both") {
+    renderTheme(THEME_DARK, "Dark", "docs/images/catalog_dark.png");
+  }
+  if (which !== "light" && which !== "dark" && which !== "both") {
+    console.log(`unknown theme selector "${which}" (expected light|dark|both)`);
+  }
+  console.log(`adapter: ${wgpuAdapterInfo()}`);
+  wgpuShutdown();
+}
+
+main();
