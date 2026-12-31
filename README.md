@@ -167,6 +167,16 @@ eris build examples/showcase_app.ers --release -I "$WGPU/native" -I "$WGPU/nativ
 LD_LIBRARY_PATH="$WGPU/prebuilt/linux-x86_64" /tmp/showcase_app docs/images/wgpui_kit_showcase.png
 ```
 
+## Web Support (WebAssembly + WebGPU / Canvas2D)
+
+`wgpui-kit` v0.2.0 runs interactive GPU UI apps directly in web browsers using `App.startWeb(opts, buildFn)` / `WebAppSession`:
+
+```bash
+bash scripts/build-web.sh          # -> web/showcase_app.wasm
+node web/test_web.mjs              # automated Light/Dark toggle & click test
+python3 -m http.server 8080 --directory web
+```
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

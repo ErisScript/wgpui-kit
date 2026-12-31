@@ -1,6 +1,6 @@
 // wgpui-kit — GPU-accelerated hybrid immediate/retained UI toolkit for ErisScript powered by eris-wgpu.
 
-export const WGPUI_KIT_VERSION: string = "0.1.0";
+export const WGPUI_KIT_VERSION: string = "0.2.0";
 
 export {
   Rgba,
@@ -120,6 +120,7 @@ export {
   renderLayout,
   WindowOptions,
   Window,
+  WebAppSession,
   App,
   wgpuiInit,
 } from "./renderer.ers";

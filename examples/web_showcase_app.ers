@@ -1,0 +1,234 @@
+// examples/web_showcase_app.ers — Interactive Web (WebGPU / Canvas2D) shadcn/zinc UI showcase for wgpui-kit v0.2.0.
+// Features clickable Toggle Theme (Light/Dark), +1 Counter, Checkboxes, Switch, Tabs, embedded WgpuSurface,
+// and animated CanvasElement bar chart driven by a non-blocking requestAnimationFrame loop.
+
+import { newSurface, Surface, wgpuAdapterInfo } from "eris-wgpu";
+import {
+  WGPUI_KIT_VERSION,
+  THEME_LIGHT,
+  THEME_DARK,
+  setThemeMode,
+  activeTheme,
+  hexColor,
+  div,
+  hstack,
+  vstack,
+  spacer,
+  heading,
+  text,
+  mutedText,
+  button,
+  badge,
+  checkbox,
+  toggleSwitch,
+  radio,
+  slider,
+  progress,
+  textInput,
+  card,
+  cardTitle,
+  cardDescription,
+  separator,
+  avatar,
+  alert,
+  tabs,
+  sidebar,
+  sidebarItem,
+  titleBar,
+  statusBar,
+  breadcrumb,
+  dataTable,
+  wgpuSurface,
+  canvasElement,
+  fpsOverlay,
+  WindowOptions,
+  WebAppSession,
+  Element,
+  wgpuiInit,
+} from "../src/lib.ers";
+
+const W: int = 1040;
+const H: int = 640;
+
+let gThemeMode: int = THEME_LIGHT;
+let gClicks: int = 0;
+let gCheckA: bool = true;
+let gCheckB: bool = false;
+let gSwitchOn: bool = true;
+let gActiveTab: int = 0;
+let gTime: float64 = 0.0;
+let gDraws: int = 0;
+let gAdapter: string = "";
+let gGpuBoxes: Surface[] = [];
+let gSessions: WebAppSession[] = [];
+
+function renderGpuBox(t: float64): void {
+  if (gGpuBoxes.length === 0) { return; }
+  const box = gGpuBoxes[0];
+  box.clear(0.05, 0.07, 0.12, 1.0);
+  const cx = 148.0 + Math.cos(t * 1.1) * 42.0;
+  const cy = 54.0 + Math.sin(t * 1.4) * 18.0;
+  box.drawCircle(cx, cy, 26.0, 0.96, 0.25, 0.37, 0.92, 0.0);
+  box.drawCircle(148.0 - Math.cos(t * 0.9) * 52.0, 54.0, 18.0, 0.22, 0.74, 0.97, 0.85, 0.0);
+  box.drawLine(18.0, 92.0, 278.0, 18.0, 2.0, 0.29, 0.87, 0.50, 0.85);
+  box.drawText(14.0, 12.0, "EMBEDDED ERIS-WGPU SURFACE", 1.25, 0.98, 0.98, 0.99, 1.0);
+}
+
+function buildUI(): Element {
+  setThemeMode(gThemeMode);
+  const theme = activeTheme();
+  if (gSessions.length > 0) {
+    gSessions[0].app.theme = theme;
+    gSessions[0].win.theme = theme;
+  }
+  const hasBox = gGpuBoxes.length > 0;
+  const themeLabel = gThemeMode === THEME_LIGHT ? "Dark Mode" : "Light Mode";
+  const rows: string[][] = [
+    ["eris-wgpu", "v0.4.0", "WebGPU / Canvas2D"],
+    ["eriten", "v0.3.0", "Arcade Demo Ready"],
+    ["eris-phaser", "v0.3.0", "1,348 Entities"],
+    ["wgpui-kit", `v${WGPUI_KIT_VERSION}`, "Live Interactive"],
+  ];
+
+  const mainCol = vstack().flexGrow(1.0).gap(14.0).p(20.0)
+    .child(
+      hstack().itemsCenter().gap(12.0)
+        .child(breadcrumb(["ErisScript", "wgpui-kit", "Web Showcase"]))
+        .child(spacer())
+        .child(badge(`Clicks: ${gClicks}`).variantName("secondary"))
+        .child(fpsOverlay(60.0, gDraws))
+    )
+    .child(
+      hstack().itemsCenter().gap(10.0)
+        .child(heading(`wgpui-kit v${WGPUI_KIT_VERSION} — Web UI`))
+        .child(spacer())
+        .child(
+          button(themeLabel).variantName("outline").w(130.0).h(36.0).onClick((): void => {
+            gThemeMode = gThemeMode === THEME_LIGHT ? THEME_DARK : THEME_LIGHT;
+            setThemeMode(gThemeMode);
+          })
+        )
+        .child(
+          button("+1 Counter").w(130.0).h(36.0).onClick((): void => {
+            gClicks = gClicks + 1;
+          })
+        )
+    )
+    .child(tabs(["Overview", "Controls", "GPU Surface"], gActiveTab))
+    .child(
+      hstack().gap(14.0).flexGrow(1.0)
+        .child(
+          card().w(440.0).gap(12.0).p(16.0)
+            .child(cardTitle("Interactive Controls"))
+            .child(cardDescription("Click buttons above or toggle items below in real time."))
+            .child(separator(false))
+            .child(
+              checkbox("Enable WebGPU backend", gCheckA).onClick((): void => {
+                gCheckA = !gCheckA;
+              })
+            )
+            .child(
+              checkbox("Show live draw call telemetry", gCheckB).onClick((): void => {
+                gCheckB = !gCheckB;
+              })
+            )
+            .child(
+              toggleSwitch("Auto-animate embedded surface", gSwitchOn).onClick((): void => {
+                gSwitchOn = !gSwitchOn;
+              })
+            )
+            .child(radio("Zero VDOM retained layout", true))
+            .child(slider(68.0, 0.0, 100.0))
+            .child(progress(((gClicks * 10) % 100) * 1.0 + 10.0, 100.0))
+            .child(textInput("", "Search components..."))
+            .child(alert("Web Ready", `Active backend: ${gAdapter}`, "success"))
+        )
+        .child(
+          vstack().gap(14.0).flexGrow(1.0)
+            .child(
+              card().gap(10.0).p(16.0)
+                .child(cardTitle("Ecosystem Matrix"))
+                .child(dataTable(["Package", "Version", "Web Status"], rows))
+            )
+            .child(
+              card().gap(10.0).p(16.0)
+                .child(cardTitle("Embedded GPU & Canvas"))
+                .child(hasBox ? wgpuSurface(gGpuBoxes[0]).w(296.0).h(106.0) : div().h(106.0))
+                .child(
+                  canvasElement(296.0, 56.0, (sf: Surface, x: float64, y: float64, w: float64, h: float64): void => {
+                    const bw = (w - 24.0) / 10.0;
+                    for (let i = 0; i < 10; i++) {
+                      const wave = 0.45 + 0.45 * Math.abs(Math.sin(gTime * 1.8 + (i * 1.0) * 0.55));
+                      const bh = (h - 18.0) * wave;
+                      const bx = x + 12.0 + (i * 1.0) * bw + 2.0;
+                      const by = y + h - 8.0 - bh;
+                      const col = i === 5 ? hexColor("#e11d48") : (gThemeMode === THEME_LIGHT ? hexColor("#18181b") : hexColor("#e4e4e7"));
+                      sf.drawRect(bx, by, bw - 4.0, bh, col.r, col.g, col.b, col.a, 2.0, 0.0, col.r, col.g, col.b, col.a);
+                    }
+                  })
+                )
+            )
+        )
+    );
+
+  return vstack().w(W * 1.0).h(H * 1.0)
+    .child(titleBar(`wgpui-kit v${WGPUI_KIT_VERSION} — ErisScript WebGPU UI`))
+    .child(
+      hstack().flexGrow(1.0)
+        .child(
+          sidebar(190.0).p(12.0).gap(6.0)
+            .child(hstack().gap(8.0).itemsCenter().child(avatar("ES")).child(text("ErisScript")))
+            .child(separator(false))
+            .child(sidebarItem("Showcase", true))
+            .child(sidebarItem("Components", false))
+            .child(sidebarItem("Layout Engine", false))
+            .child(sidebarItem("Themes", false))
+            .child(spacer())
+            .child(mutedText("MIT License"))
+        )
+        .child(mainCol)
+    )
+    .child(statusBar(`Adapter: ${gAdapter}`, `${W}x${H}  |  Zero VDOM  |  Web`));
+}
+
+export function web_init(): int {
+  if (gSessions.length > 0) { return 0; }
+  gAdapter = wgpuAdapterInfo();
+  gGpuBoxes.push(newSurface(296, 106));
+  renderGpuBox(0.0);
+  const app = wgpuiInit();
+  const opts = new WindowOptions(`wgpui-kit v${WGPUI_KIT_VERSION} Web`, W, H);
+  gSessions.push(app.startWeb(opts, buildUI));
+  return 0;
+}
+
+export function web_frame(dtMs: float64): int {
+  if (gSessions.length === 0) { web_init(); }
+  if (gSessions.length === 0) { return 0; }
+  if (gSwitchOn) {
+    gTime = gTime + dtMs * 0.001;
+  }
+  renderGpuBox(gTime);
+  gSessions[0].frame();
+  gDraws = gSessions[0].win.lastDrawCalls;
+  return gDraws;
+}
+
+export function web_theme_mode(): int {
+  return gThemeMode;
+}
+
+export function web_click_count(): int {
+  return gClicks;
+}
+
+export function web_bg_pixel(): int {
+  if (gSessions.length === 0) { return -1; }
+  const px = gSessions[0].surf.readRgba();
+  // Sample top-right background pixel (inside main content margin)
+  const off = (60 * W + 1020) * 4;
+  if (off + 2 >= px.length) { return -1; }
+  return (px[off] + 0) + (px[off + 1] + 0) + (px[off + 2] + 0);
+}
+
+function main(): void {}

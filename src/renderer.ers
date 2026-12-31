@@ -19,6 +19,7 @@ import {
   wgpuResetDrawCallCount,
   WGPU_EVENT_MOUSE_DOWN,
   WGPU_EVENT_MOUSE_MOVE,
+  WGPU_EVENT_RESIZE,
 } from "eris-wgpu";
 import { Rgba } from "./color.ers";
 import { Theme, activeTheme } from "./theme.ers";
@@ -377,6 +378,70 @@ export class Window {
   }
 }
 
+export class WebAppSession {
+  app: App;
+  win: Window;
+  surf: Surface;
+  buildFn: () => Element;
+  mouseX: float64 = 0.0;
+  mouseY: float64 = 0.0;
+  open: bool = true;
+
+  constructor(app: App, win: Window, surf: Surface, buildFn: () => Element) {
+    this.app = app;
+    this.win = win;
+    this.surf = surf;
+    this.buildFn = buildFn;
+  }
+
+  frame(): bool {
+    if (!this.open || !wgpuWindowIsOpen()) {
+      this.open = false;
+      return false;
+    }
+    if (!wgpuWindowPoll()) {
+      this.open = false;
+      return false;
+    }
+    const n = wgpuWindowEventCount();
+    for (let i = 0; i < n; i++) {
+      const et = wgpuWindowEventType(i);
+      const ea = wgpuWindowEventA(i);
+      const eb = wgpuWindowEventB(i);
+      if (et === WGPU_EVENT_MOUSE_MOVE) {
+        this.mouseX = ea * 1.0;
+        this.mouseY = eb * 1.0;
+        this.win.handleHover(this.mouseX, this.mouseY);
+      } else if (et === WGPU_EVENT_MOUSE_DOWN) {
+        this.win.handleClick(this.mouseX, this.mouseY);
+      } else if (et === WGPU_EVENT_RESIZE && ea > 0 && eb > 0) {
+        this.win.options.width = ea;
+        this.win.options.height = eb;
+        this.surf.dispose();
+        this.surf = newSurface(ea, eb);
+      }
+    }
+    const root = this.buildFn();
+    const bg = this.app.theme.colors.background;
+    this.surf.clear(bg.r, bg.g, bg.b, bg.a);
+    wgpuResetDrawCallCount();
+    const layout = computeLayout(root, this.win.options.width * 1.0, this.win.options.height * 1.0);
+    this.win.lastLayout = layout;
+    renderLayout(this.surf, layout, this.app.theme);
+    wgpuFlush();
+    this.win.lastDrawCalls = wgpuDrawCallCount();
+    wgpuWindowPresent(this.surf.id);
+    return true;
+  }
+
+  dispose(): void {
+    if (!this.open) { return; }
+    this.open = false;
+    this.surf.dispose();
+    wgpuWindowClose();
+  }
+}
+
 export class App {
   theme: Theme;
 
@@ -388,6 +453,16 @@ export class App {
     return new Window(opts, this.theme);
   }
 
+  startWeb(opts: WindowOptions, buildFn: () => Element): WebAppSession {
+    const opened = wgpuWindowOpen(opts.title, opts.width, opts.height, opts.resizable);
+    if (!opened) {
+      throw new Error("wgpui-kit: failed to open Web canvas window via eris-wgpu");
+    }
+    const win = this.openWindow(opts);
+    const surf = newSurface(opts.width, opts.height);
+    return new WebAppSession(this, win, surf, buildFn);
+  }
+
   runWindow(opts: WindowOptions, buildFn: () => Element): void {
     const opened = wgpuWindowOpen(opts.title, opts.width, opts.height, opts.resizable);
     if (!opened) {
@@ -395,6 +470,8 @@ export class App {
     }
     const win = this.openWindow(opts);
     const surf = newSurface(opts.width, opts.height);
+    let mouseX: float64 = 0.0;
+    let mouseY: float64 = 0.0;
     while (wgpuWindowIsOpen()) {
       const alive = wgpuWindowPoll();
       if (!alive) { break; }
@@ -403,10 +480,12 @@ export class App {
         const et = wgpuWindowEventType(i);
         const ea = wgpuWindowEventA(i) * 1.0;
         const eb = wgpuWindowEventB(i) * 1.0;
-        if (et === WGPU_EVENT_MOUSE_DOWN) {
-          win.handleClick(ea, eb);
-        } else if (et === WGPU_EVENT_MOUSE_MOVE) {
-          win.handleHover(ea, eb);
+        if (et === WGPU_EVENT_MOUSE_MOVE) {
+          mouseX = ea;
+          mouseY = eb;
+          win.handleHover(mouseX, mouseY);
+        } else if (et === WGPU_EVENT_MOUSE_DOWN) {
+          win.handleClick(mouseX, mouseY);
         }
       }
       const root = buildFn();

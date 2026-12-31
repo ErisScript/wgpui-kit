@@ -1,6 +1,6 @@
 [package]
 name = "wgpui-kit"
-version = "0.1.0"
+version = "0.2.0"
 entry = "src/lib.ers"
 description = "GPU-accelerated hybrid immediate/retained UI toolkit for ErisScript powered by eris-wgpu."
 license = "MIT"

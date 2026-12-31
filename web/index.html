@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>wgpui-kit v0.2.0 — Web GPU UI Showcase</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      padding: 20px;
+      gap: 10px;
+    }
+    header {
+      width: min(1040px, 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    h1 { font-size: 16px; margin: 0; font-weight: 600; }
+    .badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #18181b;
+      border: 1px solid #27272a;
+      color: #a1a1aa;
+    }
+    canvas {
+      max-width: 100%;
+      height: auto;
+      border-radius: 10px;
+      border: 1px solid #27272a;
+      background: #fff;
+      cursor: pointer;
+      display: block;
+    }
+    footer { font-size: 12px; color: #71717a; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>wgpui-kit v0.2.0 — Interactive Web GPU UI</h1>
+    <span id="status" class="badge">Loading showcase_app.wasm...</span>
+  </header>
+  <canvas id="screen" width="1040" height="640"></canvas>
+  <footer id="info">Click "Dark Mode" / "+1 Counter" / Checkboxes / Switch directly inside the GPU canvas</footer>
+  <script type="module">
+    import { loadErisWgpuApp } from "./eris_wgpu_web.js";
+    const status = document.getElementById("status");
+    const info = document.getElementById("info");
+    const canvas = document.getElementById("screen");
+    try {
+      const app = await loadErisWgpuApp("./showcase_app.wasm", { canvas });
+      status.textContent = app.runtime.adapterName;
+      let frames = 0, acc = 0;
+      app.step(16.666);
+      app.startLoop((dt, draws) => {
+        frames++; acc += dt;
+        if (acc >= 500) {
+          const mode = Number(app.exports.web_theme_mode?.() ?? 0) === 0 ? "Light" : "Dark";
+          const clicks = Number(app.exports.web_click_count?.() ?? 0);
+          info.textContent = `Backend: ${app.runtime.backend} · Theme: ${mode} · Clicks: ${clicks} · ${draws} draws · ${Math.round((frames * 1000) / acc)} FPS`;
+          frames = 0; acc = 0;
+        }
+      });
+    } catch (err) {
+      status.textContent = "Error";
+      info.textContent = String(err);
+      console.error(err);
+    }
+  </script>
+</body>
+</html>
