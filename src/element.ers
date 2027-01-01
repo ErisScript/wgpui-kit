@@ -30,6 +30,12 @@ export class Element {
   numValue: float64 = 0.0;
   minValue: float64 = 0.0;
   maxValue: float64 = 100.0;
+  caretPos: int = -1; // code-point index; -1 = no caret drawn
+  selStart: int = -1; // selection range in code points; -1 = none
+  selEnd: int = -1;
+  compStart: int = -1; // IME preedit range in code points; -1 = none
+  compEnd: int = -1;
+  scrollOffsetY: float64 = 0.0;
   opacityVal: float64 = 1.0;
   fontSizePx: float64 = 1.0;
   embedSurface: Surface? = null;
@@ -265,6 +271,28 @@ export class Element {
 
   max(v: float64): Element {
     this.maxValue = v;
+    return this;
+  }
+
+  caret(pos: int): Element {
+    this.caretPos = pos;
+    return this;
+  }
+
+  selection(a: int, b: int): Element {
+    this.selStart = a;
+    this.selEnd = b;
+    return this;
+  }
+
+  composition(a: int, b: int): Element {
+    this.compStart = a;
+    this.compEnd = b;
+    return this;
+  }
+
+  scrollY(v: float64): Element {
+    this.scrollOffsetY = v > 0.0 ? v : 0.0;
     return this;
   }
 

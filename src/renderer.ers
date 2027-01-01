@@ -61,6 +61,7 @@ function renderNode(s: Surface, box: LayoutBox, theme: Theme): void {
   const el = box.element;
   const c = theme.colors;
   const k = el.kind;
+  let childrenHandled = false;
 
   if (k === "Card" || k === "Modal" || k === "EmptyState") {
     const bg = el.hasBg ? el.bgCol : c.card;
@@ -214,12 +215,25 @@ function renderNode(s: Surface, box: LayoutBox, theme: Theme): void {
       const col = el.hasBg ? el.bgCol : c.primary;
       drawBoxRect(s, box.x, box.y, fw, box.h, col, rad, 0.0, col);
     }
-  } else if (k === "TextInput") {
+  } else if (k === "TextInput" || k === "TextArea") {
     drawBoxRect(s, box.x, box.y, box.w, box.h, c.background, el.radiusPx > 0.0 ? el.radiusPx : 6.0, 1.0, c.input);
     const hasText = el.textContent.length > 0;
     const display = hasText ? el.textContent : el.placeholderText;
     const col = hasText ? c.foreground : c.mutedForeground;
-    drawStr(s, box.x + 12.0, centeredTextY(box.y, box.h, el.fontSizePx), display, el.fontSizePx, col);
+    const tx = box.x + 12.0;
+    const ty = k === "TextArea" ? box.y + 8.0 : centeredTextY(box.y, box.h, el.fontSizePx);
+    const charW = 6.0 * el.fontSizePx;
+    if (hasText && el.selStart >= 0 && el.selEnd > el.selStart) {
+      const selCol = new Rgba(c.primary.r, c.primary.g, c.primary.b, 0.35);
+      drawBoxRect(s, tx + (el.selStart * 1.0) * charW, box.y + 5.0, ((el.selEnd - el.selStart) * 1.0) * charW, box.h - 10.0, selCol, 2.0, 0.0, selCol);
+    }
+    drawStr(s, tx, ty, display, el.fontSizePx, col);
+    if (hasText && el.compStart >= 0 && el.compEnd > el.compStart) {
+      drawBoxRect(s, tx + (el.compStart * 1.0) * charW, box.y + box.h - 7.0, ((el.compEnd - el.compStart) * 1.0) * charW, 2.0, c.primary, 1.0, 0.0, c.primary);
+    }
+    if (el.caretPos >= 0) {
+      drawBoxRect(s, tx + (el.caretPos * 1.0) * charW, box.y + 5.0, 1.6, box.h - 10.0, c.foreground, 0.8, 0.0, c.foreground);
+    }
   } else if (k === "Separator") {
     drawBoxRect(s, box.x, box.y, box.w, box.h, c.border, 0.0, 0.0, c.border);
   } else if (k === "Avatar") {
@@ -268,6 +282,21 @@ function renderNode(s: Surface, box: LayoutBox, theme: Theme): void {
     drawStr(s, box.x + 4.0, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.mutedForeground);
   } else if (k === "TableCell") {
     drawStr(s, box.x + 4.0, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.foreground);
+  } else if (k === "ScrollView") {
+    const bg = el.hasBg ? el.bgCol : c.card;
+    const bc = el.hasBorderCol ? el.borderCol : c.border;
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx > 0.0 ? el.radiusPx : 6.0, el.borderW > 0.0 ? el.borderW : 1.0, bc);
+    // Kit-layer viewport culling: the eris-wgpu Surface API has no
+    // scissor/clip primitive, so a child is drawn only when its layout
+    // box lies fully inside the viewport. Partially visible children are
+    // skipped instead of painting over the frame or neighbouring content.
+    for (let i = 0; i < box.children.length; i++) {
+      const cb = box.children[i];
+      if (cb.x >= box.x && cb.y >= box.y && cb.x + cb.w <= box.x + box.w && cb.y + cb.h <= box.y + box.h) {
+        renderNode(s, cb, theme);
+      }
+    }
+    childrenHandled = true;
   } else if (k === "UniformList") {
     drawBoxRect(s, box.x, box.y, box.w, box.h, c.card, 6.0, 1.0, c.border);
   } else if (k === "ListRow") {
@@ -310,8 +339,10 @@ function renderNode(s: Surface, box: LayoutBox, theme: Theme): void {
     drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx, el.borderW, bc);
   }
 
-  for (let i = 0; i < box.children.length; i++) {
-    renderNode(s, box.children[i], theme);
+  if (!childrenHandled) {
+    for (let i = 0; i < box.children.length; i++) {
+      renderNode(s, box.children[i], theme);
+    }
   }
 }
 

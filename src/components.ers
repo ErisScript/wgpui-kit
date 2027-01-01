@@ -101,6 +101,13 @@ export function TextInput(): Element {
   return new Element("TextInput").h(34.0).rounded(6.0).fontSize(1.15);
 }
 
+export function textArea(value: string, placeholder: string): Element {
+  return new Element("TextArea").text(value).placeholder(placeholder).h(96.0).rounded(6.0).fontSize(1.15);
+}
+export function TextArea(): Element {
+  return new Element("TextArea").h(96.0).rounded(6.0).fontSize(1.15);
+}
+
 // --- Cards & Surfaces ---
 export function card(): Element {
   return new Element("Card").flexCol().p(16.0).gap(10.0).rounded(8.0).borderWidth(1.0);
@@ -265,6 +272,13 @@ export function uniformList(items: string[], startIndex: int, visibleCount: int,
 }
 export function UniformList(): Element {
   return new Element("UniformList").flexCol().gap(2.0).rounded(6.0).borderWidth(1.0).p(4.0);
+}
+
+export function scrollView(): Element {
+  return new Element("ScrollView").flexCol().rounded(6.0).borderWidth(1.0);
+}
+export function ScrollView(): Element {
+  return new Element("ScrollView").flexCol().rounded(6.0).borderWidth(1.0);
 }
 
 export function splitPane(left: Element, right: Element, leftWidth: float64): Element {

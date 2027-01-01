@@ -1,0 +1,198 @@
+// tests/test_components.ers — Per-component unit tests for the 9 components
+// named in wgpui-kit issue #34: Button, TextInput, Badge, Card, Tabs,
+// DataTable, Modal, SplitPane, ScrollView.
+//
+// TextInput assertions cover construction/state only; IME-dependent text
+// entry behaviour is tracked separately in issue #39.
+
+import {
+  WGPUI_KIT_VERSION,
+  Element,
+  LayoutBox,
+  div,
+  vstack,
+  hstack,
+  text,
+  button,
+  textInput,
+  badge,
+  card,
+  cardHeader,
+  cardTitle,
+  cardDescription,
+  cardContent,
+  cardFooter,
+  tabs,
+  dataTable,
+  modal,
+  splitPane,
+  scrollView,
+  ScrollView,
+  computeLayout,
+  scrollContentHeight,
+  hitTest,
+  dispatchClick,
+} from "../src/lib.ers";
+
+let gPassed: int = 0;
+let gFailed: int = 0;
+
+function check(cond: bool, name: string): void {
+  if (cond) {
+    gPassed += 1;
+    console.log(`PASS: ${name}`);
+  } else {
+    gFailed += 1;
+    console.log(`FAIL: ${name}`);
+  }
+}
+
+function feq(a: float64, b: float64): bool {
+  return (a - b) < 0.01 && (b - a) < 0.01;
+}
+
+// --- Button ---
+const btn = button("Save");
+check(btn.kind === "Button", "Button kind");
+check(btn.labelText === "Save", "Button label");
+check(btn.variant === "primary", "Button default variant is primary");
+check(!btn.isDisabled, "Button enabled by default");
+const btnRow = hstack().w(300.0).h(60.0).itemsStart().child(button("Save"));
+const btnLayout = computeLayout(btnRow, 300.0, 60.0);
+check(feq(btnLayout.children[0].w, 56.8), "Button intrinsic width 56.8");
+check(feq(btnLayout.children[0].h, 32.0), "Button intrinsic height 32");
+
+// --- TextInput (construction/state only; IME behaviour is issue #39) ---
+const input = textInput("hello", "type here");
+check(input.kind === "TextInput", "TextInput kind");
+check(input.textContent === "hello", "TextInput value text");
+check(input.placeholderText === "type here", "TextInput placeholder");
+const inputCol = vstack().w(300.0).h(80.0).itemsStart().child(textInput("hello", "type here"));
+const inputLayout = computeLayout(inputCol, 300.0, 80.0);
+check(feq(inputLayout.children[0].w, 160.0), "TextInput default width 160");
+check(feq(inputLayout.children[0].h, 34.0), "TextInput height 34");
+
+// --- Badge ---
+const bd = badge("NEW");
+check(bd.kind === "Badge" && bd.labelText === "NEW", "Badge kind + label");
+check(bd.variant === "secondary", "Badge default variant is secondary");
+const bdRow = hstack().w(200.0).h(40.0).itemsStart().child(badge("NEW"));
+const bdLayout = computeLayout(bdRow, 200.0, 40.0);
+check(feq(bdLayout.children[0].w, 36.0), "Badge intrinsic width 36");
+check(feq(bdLayout.children[0].h, 22.0), "Badge intrinsic height 22");
+
+// --- Card and its parts ---
+const cardTree = card()
+  .child(cardHeader()
+    .child(cardTitle("Settings"))
+    .child(cardDescription("Manage your account")))
+  .child(cardContent().child(text("Body copy")))
+  .child(cardFooter().child(button("OK")));
+check(cardTree.kind === "Card", "Card kind");
+check(cardTree.childNodes.length === 3, "Card has header/content/footer");
+check(cardTree.childNodes[0].kind === "CardHeader", "Card child 0 is CardHeader");
+check(cardTree.childNodes[0].childNodes[0].kind === "CardTitle", "Header child 0 is CardTitle");
+check(cardTree.childNodes[0].childNodes[0].textContent === "Settings", "CardTitle text");
+check(cardTree.childNodes[0].childNodes[1].kind === "CardDescription", "Header child 1 is CardDescription");
+check(cardTree.childNodes[1].kind === "CardContent", "Card child 1 is CardContent");
+check(cardTree.childNodes[2].kind === "CardFooter", "Card child 2 is CardFooter");
+check(cardTree.nodeCount() === 8, "Card tree nodeCount is 8");
+const cardLayout = computeLayout(cardTree, 300.0, 400.0);
+check(feq(cardLayout.children[0].y, 16.0), "Card header starts after 16px padding");
+check(feq(cardLayout.children[0].children[0].h, 18.0), "CardTitle layout height 18");
+
+// --- Tabs ---
+const tabBar = tabs(["One", "Two", "Three"], 1);
+check(tabBar.kind === "Tabs", "Tabs kind");
+check(tabBar.childNodes.length === 3, "Tabs builds 3 TabItems");
+check(tabBar.childNodes[0].kind === "TabItem", "Tab child kind is TabItem");
+check(!tabBar.childNodes[0].isSelected && tabBar.childNodes[1].isSelected && !tabBar.childNodes[2].isSelected, "Tabs active index 1 selected");
+check(tabBar.childNodes[2].labelText === "Three", "Tab labels preserved");
+const tabLayout = computeLayout(tabBar, 300.0, 34.0);
+check(feq(tabLayout.children[0].w, tabLayout.children[1].w) && feq(tabLayout.children[1].w, tabLayout.children[2].w), "Tab items share width equally");
+check(feq(tabLayout.children[2].x + tabLayout.children[2].w, 297.0), "Tabs fill inner width");
+
+// --- DataTable ---
+const table = dataTable(["A", "B"], [["1", "2"], ["3", "4"]]);
+check(table.kind === "DataTable", "DataTable kind");
+check(table.childNodes.length === 3, "DataTable has header + 2 rows");
+check(table.childNodes[0].kind === "TableHeaderRow", "DataTable child 0 is TableHeaderRow");
+check(table.childNodes[0].childNodes.length === 2, "Header has 2 cells");
+check(table.childNodes[0].childNodes[0].textContent === "A", "Header cell text A");
+check(table.childNodes[1].kind === "TableRow", "DataTable child 1 is TableRow");
+check(table.childNodes[2].childNodes[1].textContent === "4", "Body cell text 4");
+const tableLayout = computeLayout(table, 360.0, 200.0);
+check(feq(tableLayout.children[1].y, 32.0), "First body row below 32px header");
+check(feq(tableLayout.children[2].y, 62.0), "Second body row at y 62");
+check(feq(tableLayout.children[0].children[0].w, 164.0), "Header cells split inner width");
+
+// --- Modal ---
+const dlg = modal("Delete file?", "This cannot be undone.");
+check(dlg.kind === "Modal", "Modal kind");
+check(dlg.labelText === "Delete file?", "Modal title in labelText");
+check(dlg.textContent === "This cannot be undone.", "Modal body in textContent");
+const dlgTree = modal("T", "B").w(320.0).child(text("inner"));
+const dlgLayout = computeLayout(dlgTree, 320.0, 200.0);
+check(feq(dlgLayout.children[0].y, 20.0), "Modal child starts after 20px padding");
+
+// --- SplitPane ---
+const pane = splitPane(div().id("left"), div().id("right"), 180.0);
+check(pane.kind === "SplitPane", "SplitPane kind");
+check(pane.childNodes.length === 3, "SplitPane has left/separator/right");
+check(pane.childNodes[1].kind === "Separator", "SplitPane middle child is Separator");
+check(pane.childNodes[2].flexGrowVal > 0.0, "SplitPane right pane grows");
+const paneLayout = computeLayout(pane, 500.0, 200.0);
+check(feq(paneLayout.children[0].w, 180.0), "SplitPane left width 180");
+check(feq(paneLayout.children[1].w, 1.0), "SplitPane separator width 1");
+check(feq(paneLayout.children[2].w, 319.0), "SplitPane right width 319");
+check(feq(paneLayout.children[2].x, 181.0), "SplitPane right starts at x 181");
+
+// --- ScrollView ---
+check(scrollView().kind === "ScrollView", "scrollView factory kind");
+check(ScrollView().kind === "ScrollView", "ScrollView factory kind");
+check(scrollView().scrollOffsetY === 0.0, "ScrollView default offset 0");
+
+function buildScroll(offset: float64): Element {
+  const sv = scrollView().w(300.0).h(100.0).scrollY(offset);
+  for (let i = 0; i < 5; i++) {
+    sv.child(div().id(`r${i}`).h(40.0));
+  }
+  return sv;
+}
+
+const svPlain = buildScroll(0.0);
+check(feq(scrollContentHeight(svPlain), 200.0), "ScrollView content height 200");
+const svLayout = computeLayout(svPlain, 300.0, 100.0);
+check(feq(svLayout.children[0].y, 0.0), "ScrollView row 0 at y 0 (offset 0)");
+check(feq(svLayout.children[2].y, 80.0), "ScrollView row 2 at y 80 (offset 0)");
+check(feq(svLayout.children[4].y, 160.0), "ScrollView row 4 laid out below viewport");
+check(feq(svLayout.children[0].w, 300.0), "ScrollView rows stretch to viewport width");
+
+const svMidLayout = computeLayout(buildScroll(40.0), 300.0, 100.0);
+check(feq(svMidLayout.children[0].y, -40.0), "ScrollView row 0 shifted by offset 40");
+check(feq(svMidLayout.children[1].y, 0.0), "ScrollView row 1 at top with offset 40");
+
+const svMaxLayout = computeLayout(buildScroll(10000.0), 300.0, 100.0);
+check(feq(svMaxLayout.children[0].y, -100.0), "ScrollView offset clamps to contentH - viewportH");
+check(feq(svMaxLayout.children[4].y, 60.0), "ScrollView last row bottom aligns at max offset");
+
+const svNegLayout = computeLayout(buildScroll(-5.0), 300.0, 100.0);
+check(feq(svNegLayout.children[0].y, 0.0), "ScrollView negative offset clamps to 0");
+
+let rowClicked = false;
+const svClick = scrollView().w(300.0).h(100.0);
+svClick.child(div().id("r0").h(40.0));
+svClick.child(div().id("r1").h(40.0).onClick((): void => { rowClicked = true; }));
+svClick.child(div().id("r2").h(40.0));
+const svClickLayout = computeLayout(svClick, 300.0, 100.0);
+const svHit = hitTest(svClickLayout, 150.0, 50.0);
+check(svHit !== null && svHit.element.elemId === "r1", "ScrollView hitTest finds visible row");
+check(hitTest(svClickLayout, 150.0, 130.0) === null, "ScrollView hitTest misses below viewport");
+check(dispatchClick(svClickLayout, 150.0, 50.0) && rowClicked, "ScrollView click dispatches to visible row");
+rowClicked = false;
+check(!dispatchClick(svClickLayout, 150.0, 130.0) && !rowClicked, "ScrollView click below viewport not dispatched");
+
+console.log(`SUMMARY: ${gPassed} passed, ${gFailed} failed`);
+if (gFailed > 0) {
+  throw new Error(`test_components failed: ${gFailed} failure(s)`);
+}

@@ -67,7 +67,7 @@ function intrinsicWidth(el: Element): float64 {
   }
   if (k === "Avatar") { return el.minWidthPx > 0.0 ? el.minWidthPx : 32.0; }
   if (k === "Separator") { return el.direction === DIR_ROW ? 1.0 : 0.0; }
-  if (k === "Slider" || k === "Progress" || k === "TextInput" || k === "Skeleton") {
+  if (k === "Slider" || k === "Progress" || k === "TextInput" || k === "TextArea" || k === "Skeleton") {
     return el.minWidthPx > 0.0 ? el.minWidthPx : 160.0;
   }
   if (k === "WgpuSurface" || k === "CanvasElement") {
@@ -115,6 +115,7 @@ function intrinsicHeight(el: Element): float64 {
   if (k === "Slider") { return 22.0; }
   if (k === "Progress") { return 10.0; }
   if (k === "TextInput") { return 34.0; }
+  if (k === "TextArea") { return el.minHeightPx > 0.0 ? el.minHeightPx : 96.0; }
   if (k === "Separator") { return el.direction === DIR_ROW ? 0.0 : 1.0; }
   if (k === "Avatar") { return el.minHeightPx > 0.0 ? el.minHeightPx : 32.0; }
   if (k === "Skeleton") { return el.minHeightPx > 0.0 ? el.minHeightPx : 18.0; }
@@ -161,6 +162,45 @@ function layoutNode(el: Element, x: float64, y: float64, w: float64, h: float64)
   let innerH = h - el.padTop - el.padBottom;
   if (innerW < 0.0) { innerW = 0.0; }
   if (innerH < 0.0) { innerH = 0.0; }
+
+  if (el.kind === "ScrollView") {
+    // ScrollView: children stack vertically at their natural heights and
+    // are shifted by the scroll offset, clamped to [0, contentH - innerH].
+    // The renderer culls children outside the viewport (no scissor/clip
+    // primitive exists in the eris-wgpu Surface API); hit-testing stays
+    // inside this box, so off-viewport children never receive events.
+    const sizes: float64[] = [];
+    let contentH = 0.0;
+    for (let i = 0; i < n; i++) {
+      const c = el.childNodes[i];
+      const sz = c.heightPx >= 0.0 ? c.heightPx : intrinsicHeight(c);
+      sizes.push(sz);
+      contentH += sz;
+    }
+    if (n > 1) { contentH += el.gapPx * ((n - 1)); }
+    let maxOffset = contentH - innerH;
+    if (maxOffset < 0.0) { maxOffset = 0.0; }
+    let offset = el.scrollOffsetY;
+    if (offset < 0.0) { offset = 0.0; }
+    if (offset > maxOffset) { offset = maxOffset; }
+    let cursor = innerY - offset;
+    for (let i = 0; i < n; i++) {
+      const c = el.childNodes[i];
+      const cw = c.widthPx >= 0.0
+        ? c.widthPx
+        : (c.fillW || el.alignItems === ALIGN_STRETCH ? innerW : intrinsicWidth(c));
+      let crossOffset = 0.0;
+      if (el.alignItems === ALIGN_CENTER) {
+        crossOffset = (innerW - cw) * 0.5;
+      } else if (el.alignItems === ALIGN_END) {
+        crossOffset = innerW - cw;
+      }
+      if (crossOffset < 0.0) { crossOffset = 0.0; }
+      box.children.push(layoutNode(c, innerX + crossOffset, cursor, cw, sizes[i]));
+      cursor += sizes[i] + el.gapPx;
+    }
+    return box;
+  }
 
   const isRow = el.direction === DIR_ROW;
   const gapTotal = n > 1 ? el.gapPx * ((n - 1)) : 0.0;
@@ -233,6 +273,20 @@ function layoutNode(el: Element, x: float64, y: float64, w: float64, h: float64)
   }
 
   return box;
+}
+
+// Total height of a ScrollView's content (children at natural heights,
+// plus gaps and vertical padding). The maximum useful scroll offset for a
+// viewport of height H is scrollContentHeight(el) - H, clamped at 0.
+export function scrollContentHeight(el: Element): float64 {
+  let total = el.padTop + el.padBottom;
+  const n = el.childNodes.length;
+  for (let i = 0; i < n; i++) {
+    const c = el.childNodes[i];
+    total += c.heightPx >= 0.0 ? c.heightPx : intrinsicHeight(c);
+  }
+  if (n > 1) { total += el.gapPx * ((n - 1)); }
+  return total;
 }
 
 export function computeLayout(root: Element, availW: float64, availH: float64): LayoutBox {

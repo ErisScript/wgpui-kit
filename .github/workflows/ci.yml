@@ -58,6 +58,35 @@ jobs:
             --link eris_wgpu --link wgpu_native \
             -o "$RUNNER_TEMP/test_advanced"
           LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/test_advanced"
+      - name: Build and run tests/test_text_edit.ers
+        run: |
+          "$ERIS_BIN" build "$GITHUB_WORKSPACE/tests/test_text_edit.ers" --release \
+            -I "$WGPU_PKG_DIR/native" -I "$WGPU_PKG_DIR/native/vendor" \
+            -L "$WGPU_PKG_DIR/prebuilt/linux-x86_64" \
+            --link eris_wgpu --link wgpu_native \
+            -o "$RUNNER_TEMP/test_text_edit"
+          LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/test_text_edit"
+      - name: Build and run tests/test_components.ers
+        run: |
+          "$ERIS_BIN" build "$GITHUB_WORKSPACE/tests/test_components.ers" --release \
+            -I "$WGPU_PKG_DIR/native" -I "$WGPU_PKG_DIR/native/vendor" \
+            -L "$WGPU_PKG_DIR/prebuilt/linux-x86_64" \
+            --link eris_wgpu --link wgpu_native \
+            -o "$RUNNER_TEMP/test_components"
+          LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/test_components"
+
+      - name: Build and run tests/test_render_png.ers
+        working-directory: ${{ github.workspace }}
+        run: |
+          "$ERIS_BIN" build "$GITHUB_WORKSPACE/tests/test_render_png.ers" --release \
+            -I "$WGPU_PKG_DIR/native" -I "$WGPU_PKG_DIR/native/vendor" \
+            -L "$WGPU_PKG_DIR/prebuilt/linux-x86_64" \
+            --link eris_wgpu --link wgpu_native \
+            -o "$RUNNER_TEMP/test_render_png"
+          LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/test_render_png"
+          test -s "$GITHUB_WORKSPACE/tests/render/showcase.png"
+          test -s "$GITHUB_WORKSPACE/tests/render/scroll_culling.png"
+          test -s "$GITHUB_WORKSPACE/tests/render/scroll_culling_scrolled.png"
 
       - name: Build and run examples/showcase_app.ers
         run: |

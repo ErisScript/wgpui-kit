@@ -1,0 +1,463 @@
+// wgpui-kit/src/text_edit.ers — Unicode text editing model for TextInput /
+// TextArea: grapheme-cluster caret movement, range selection, word
+// movement across mixed Latin / CJK text, IME composition state, and
+// kinsoku-aware line wrapping.
+//
+// All positions are Unicode code-point indices — the same units as
+// String.length, String.slice and String.codePointAt in ErisScript.
+//
+// The model is host-fed by design (like eriten's input setters): the OS
+// IME bridge (DirectWrite / CoreText / Pango, in the host layer) forwards
+// composition updates via beginComposition / updateComposition /
+// commitComposition / cancelComposition, and the renderer draws the
+// preedit from displayText() + compositionRange().
+
+const CP_CR: int = 13;
+const CP_LF: int = 10;
+const CP_ZWJ: int = 0x200D;
+
+export function isExtendCp(cp: int): bool {
+  // Combining marks, variation selectors, emoji skin-tone modifiers.
+  if (cp >= 0x0300 && cp <= 0x036F) { return true; }
+  if (cp >= 0x0483 && cp <= 0x0489) { return true; }
+  if (cp >= 0x0591 && cp <= 0x05BD) { return true; }
+  if (cp >= 0x0610 && cp <= 0x061A) { return true; }
+  if (cp >= 0x064B && cp <= 0x065F) { return true; }
+  if (cp >= 0x1AB0 && cp <= 0x1AFF) { return true; }
+  if (cp >= 0x1DC0 && cp <= 0x1DFF) { return true; }
+  if (cp >= 0x20D0 && cp <= 0x20FF) { return true; }
+  if (cp === 0x3099 || cp === 0x309A) { return true; } // combining kana dakuten
+  if (cp >= 0xFE00 && cp <= 0xFE0F) { return true; } // variation selectors
+  if (cp >= 0xFE20 && cp <= 0xFE2F) { return true; }
+  if (cp >= 0x1F3FB && cp <= 0x1F3FF) { return true; } // skin tones
+  if (cp >= 0xE0100 && cp <= 0xE01EF) { return true; }
+  return false;
+}
+
+export function isRegionalIndicatorCp(cp: int): bool {
+  return cp >= 0x1F1E6 && cp <= 0x1F1FF;
+}
+
+// Cluster start indices of `text`, plus a final entry text.length.
+// Simplified UAX #29: no break inside CRLF, before an Extend / ZWJ,
+// after a ZWJ, or inside a regional-indicator pair.
+export function graphemeBoundaries(text: string): int[] {
+  const n = text.length;
+  const out: int[] = [0];
+  let riRun = n > 0 && isRegionalIndicatorCp(text.codePointAt(0) ?? 0) ? 1 : 0; // consecutive regional indicators ending at i-1
+  for (let i = 1; i < n; i++) {
+    const prev = text.codePointAt(i - 1) ?? 0;
+    const cur = text.codePointAt(i) ?? 0;
+    let brk = true;
+    if (prev === CP_CR && cur === CP_LF) { brk = false; }
+    else if (isExtendCp(cur) || cur === CP_ZWJ) { brk = false; }
+    else if (prev === CP_ZWJ) { brk = false; }
+    else if (isRegionalIndicatorCp(prev) && isRegionalIndicatorCp(cur) && (riRun % 2) === 1) { brk = false; }
+    if (brk) { out.push(i); }
+    if (isRegionalIndicatorCp(cur)) {
+      riRun = isRegionalIndicatorCp(prev) ? riRun + 1 : 1;
+    } else {
+      riRun = 0;
+    }
+  }
+  if (n > 0) { out.push(n); }
+  return out;
+}
+
+export function prevGraphemeStart(text: string, pos: int): int {
+  if (pos <= 0) { return 0; }
+  const b = graphemeBoundaries(text);
+  let best = 0;
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] < pos) { best = b[i]; } else { break; }
+  }
+  return best;
+}
+
+export function nextGraphemeEnd(text: string, pos: int): int {
+  const n = text.length;
+  if (pos >= n) { return n; }
+  const b = graphemeBoundaries(text);
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] > pos) { return b[i]; }
+  }
+  return n;
+}
+
+// Word classes for word-wise caret movement.
+export const WORD_SPACE: int = 0;
+export const WORD_LATIN: int = 1;
+export const WORD_CJK: int = 2;
+export const WORD_OTHER: int = 3;
+
+export function wordClassCp(cp: int): int {
+  if (cp === 32 || cp === 9 || cp === CP_LF || cp === CP_CR || cp === 0x3000) { return WORD_SPACE; }
+  if ((cp >= 0x41 && cp <= 0x5A) || (cp >= 0x61 && cp <= 0x7A) || (cp >= 0x30 && cp <= 0x39) || cp === 0x5F) { return WORD_LATIN; }
+  if ((cp >= 0xFF10 && cp <= 0xFF19) || (cp >= 0xFF21 && cp <= 0xFF3A) || (cp >= 0xFF41 && cp <= 0xFF5A)) { return WORD_LATIN; }
+  if (cp >= 0x3040 && cp <= 0x30FF) { return WORD_CJK; } // hiragana / katakana
+  if (cp >= 0x3400 && cp <= 0x4DBF) { return WORD_CJK; }
+  if (cp >= 0x4E00 && cp <= 0x9FFF) { return WORD_CJK; }
+  if (cp >= 0xAC00 && cp <= 0xD7AF) { return WORD_CJK; } // hangul syllables
+  if (cp >= 0xF900 && cp <= 0xFAFF) { return WORD_CJK; }
+  if (cp >= 0xFF00 && cp <= 0xFF65) { return WORD_CJK; } // remaining fullwidth forms
+  return WORD_OTHER;
+}
+
+function wordSkipRight(text: string, pos: int): int {
+  const n = text.length;
+  let i = pos;
+  while (i < n && wordClassCp(text.codePointAt(i) ?? 0) === WORD_SPACE) { i += 1; }
+  if (i >= n) { return n; }
+  const cls = wordClassCp(text.codePointAt(i) ?? 0);
+  if (cls === WORD_OTHER) { return nextGraphemeEnd(text, i); }
+  while (i < n && wordClassCp(text.codePointAt(i) ?? 0) === cls) { i += 1; }
+  return i;
+}
+
+function wordSkipLeft(text: string, pos: int): int {
+  let i = pos;
+  while (i > 0 && wordClassCp(text.codePointAt(i - 1) ?? 0) === WORD_SPACE) { i -= 1; }
+  if (i <= 0) { return 0; }
+  const cls = wordClassCp(text.codePointAt(i - 1) ?? 0);
+  if (cls === WORD_OTHER) { return prevGraphemeStart(text, i); }
+  while (i > 0 && wordClassCp(text.codePointAt(i - 1) ?? 0) === cls) { i -= 1; }
+  return i;
+}
+
+export class TextEdit {
+  value: string = "";
+  caretPos: int = 0;
+  anchorPos: int = 0;
+  composing: bool = false;
+  compText: string = "";
+  compSegs: int[] = [];
+  compBaseStart: int = 0;
+  compBaseEnd: int = 0;
+
+  constructor(initial: string) {
+    this.value = initial;
+    this.caretPos = initial.length;
+    this.anchorPos = initial.length;
+  }
+
+  lengthCp(): int {
+    return this.value.length;
+  }
+
+  selectionRange(): [int, int] {
+    if (this.anchorPos <= this.caretPos) { return [this.anchorPos, this.caretPos]; }
+    return [this.caretPos, this.anchorPos];
+  }
+
+  hasSelection(): bool {
+    return this.anchorPos !== this.caretPos;
+  }
+
+  selectedText(): string {
+    const [a, b] = this.selectionRange();
+    return this.value.slice(a, b);
+  }
+
+  setCaret(pos: int, extendSelection: bool): void {
+    let p = pos;
+    if (p < 0) { p = 0; }
+    if (p > this.value.length) { p = this.value.length; }
+    this.caretPos = p;
+    if (!extendSelection) { this.anchorPos = p; }
+  }
+
+  setSelection(anchor: int, caret: int): void {
+    let a = anchor;
+    let c = caret;
+    if (a < 0) { a = 0; }
+    if (c < 0) { c = 0; }
+    if (a > this.value.length) { a = this.value.length; }
+    if (c > this.value.length) { c = this.value.length; }
+    this.anchorPos = a;
+    this.caretPos = c;
+  }
+
+  selectAll(): void {
+    this.anchorPos = 0;
+    this.caretPos = this.value.length;
+  }
+
+  deleteSelection(): bool {
+    if (!this.hasSelection()) { return false; }
+    const [a, b] = this.selectionRange();
+    this.value = this.value.slice(0, a) + this.value.slice(b);
+    this.caretPos = a;
+    this.anchorPos = a;
+    return true;
+  }
+
+  insertText(s: string): void {
+    if (this.composing) { this.commitCompositionCurrent(); }
+    if (s.length === 0) { return; }
+    const [a, b] = this.selectionRange();
+    this.value = this.value.slice(0, a) + s + this.value.slice(b);
+    this.caretPos = a + s.length;
+    this.anchorPos = this.caretPos;
+  }
+
+  deleteBackward(): void {
+    if (this.composing) { this.cancelComposition(); }
+    if (this.deleteSelection()) { return; }
+    if (this.caretPos <= 0) { return; }
+    const start = prevGraphemeStart(this.value, this.caretPos);
+    this.value = this.value.slice(0, start) + this.value.slice(this.caretPos);
+    this.caretPos = start;
+    this.anchorPos = start;
+  }
+
+  deleteForward(): void {
+    if (this.composing) { this.cancelComposition(); }
+    if (this.deleteSelection()) { return; }
+    if (this.caretPos >= this.value.length) { return; }
+    const end = nextGraphemeEnd(this.value, this.caretPos);
+    this.value = this.value.slice(0, this.caretPos) + this.value.slice(end);
+    this.anchorPos = this.caretPos;
+  }
+
+  moveLeft(extendSelection: bool): void {
+    if (!extendSelection && this.hasSelection()) {
+      const [a, b] = this.selectionRange();
+      this.setCaret(a, false);
+      return;
+    }
+    this.setCaret(prevGraphemeStart(this.value, this.caretPos), extendSelection);
+  }
+
+  moveRight(extendSelection: bool): void {
+    if (!extendSelection && this.hasSelection()) {
+      const [a, b] = this.selectionRange();
+      this.setCaret(b, false);
+      return;
+    }
+    this.setCaret(nextGraphemeEnd(this.value, this.caretPos), extendSelection);
+  }
+
+  moveWordLeft(extendSelection: bool): void {
+    this.setCaret(wordSkipLeft(this.value, this.caretPos), extendSelection);
+  }
+
+  moveWordRight(extendSelection: bool): void {
+    this.setCaret(wordSkipRight(this.value, this.caretPos), extendSelection);
+  }
+
+  moveHome(extendSelection: bool): void {
+    let i = this.caretPos;
+    while (i > 0 && (this.value.codePointAt(i - 1) ?? 0) !== CP_LF) { i -= 1; }
+    this.setCaret(i, extendSelection);
+  }
+
+  moveEnd(extendSelection: bool): void {
+    let i = this.caretPos;
+    const n = this.value.length;
+    while (i < n && (this.value.codePointAt(i) ?? 0) !== CP_LF) { i += 1; }
+    this.setCaret(i, extendSelection);
+  }
+
+  // --- IME composition ---
+
+  beginComposition(): void {
+    const [a, b] = this.selectionRange();
+    this.compBaseStart = a;
+    this.compBaseEnd = b;
+    this.compText = "";
+    this.compSegs = [];
+    this.composing = true;
+  }
+
+  updateComposition(text: string, segs: int[]): void {
+    if (!this.composing) { this.beginComposition(); }
+    this.compText = text;
+    this.compSegs = segs;
+  }
+
+  cancelComposition(): void {
+    if (!this.composing) { return; }
+    this.composing = false;
+    this.compText = "";
+    this.compSegs = [];
+    this.caretPos = this.compBaseStart;
+    this.anchorPos = this.compBaseStart;
+  }
+
+  commitComposition(finalText: string): void {
+    if (!this.composing) {
+      this.insertText(finalText);
+      return;
+    }
+    const a = this.compBaseStart;
+    const b = this.compBaseEnd;
+    this.value = this.value.slice(0, a) + finalText + this.value.slice(b);
+    this.caretPos = a + finalText.length;
+    this.anchorPos = this.caretPos;
+    this.composing = false;
+    this.compText = "";
+    this.compSegs = [];
+  }
+
+  commitCompositionCurrent(): void {
+    if (!this.composing) { return; }
+    this.commitComposition(this.compText);
+  }
+
+  // The text the renderer should draw: the committed value with the
+  // active preedit spliced over the composition base range.
+  displayText(): string {
+    if (!this.composing) { return this.value; }
+    return this.value.slice(0, this.compBaseStart) + this.compText + this.value.slice(this.compBaseEnd);
+  }
+
+  displayCaret(): int {
+    if (!this.composing) { return this.caretPos; }
+    return this.compBaseStart + this.compText.length;
+  }
+
+  compositionRange(): [int, int] {
+    if (!this.composing) { return [-1, -1]; }
+    return [this.compBaseStart, this.compBaseStart + this.compText.length];
+  }
+
+  // Per-segment [start, end) ranges in display coordinates, from the
+  // segment lengths supplied by the IME bridge. Falls back to one
+  // whole-preedit segment when the lengths do not partition the text.
+  compositionSegments(): [int, int][] {
+    const out: [int, int][] = [];
+    if (!this.composing) { return out; }
+    let total = 0;
+    for (let i = 0; i < this.compSegs.length; i++) { total += this.compSegs[i]; }
+    if (this.compSegs.length === 0 || total !== this.compText.length) {
+      out.push([this.compBaseStart, this.compBaseStart + this.compText.length]);
+      return out;
+    }
+    let at = this.compBaseStart;
+    for (let i = 0; i < this.compSegs.length; i++) {
+      out.push([at, at + this.compSegs[i]]);
+      at += this.compSegs[i];
+    }
+    return out;
+  }
+}
+
+// --- Line wrapping with kinsoku rules ---
+
+export function isNoBreakBeforeCp(cp: int): bool {
+  // Closing punctuation, small kana, prolonged-sound mark: a line must
+  // not start with these.
+  if (cp === 0x3001 || cp === 0x3002 || cp === 0x30FB || cp === 0x30FC) { return true; }
+  if (cp === 0xFF01 || cp === 0xFF1F || cp === 0xFF1A || cp === 0xFF1B) { return true; }
+  if (cp === 0xFF09 || cp === 0xFF3D || cp === 0xFF5D) { return true; }
+  if (cp === 0x3009 || cp === 0x300B || cp === 0x300D || cp === 0x300F) { return true; }
+  if (cp === 0x309D || cp === 0x309E) { return true; }
+  if (cp === 0x3041 || cp === 0x3043 || cp === 0x3045 || cp === 0x3047 || cp === 0x3049) { return true; }
+  if (cp === 0x3063 || cp === 0x3083 || cp === 0x3085 || cp === 0x3087 || cp === 0x308E) { return true; }
+  if (cp >= 0x30A1 && cp <= 0x30F6 && ((cp - 0x30A1) % 2) === 0) { return true; } // small katakana
+  if (cp >= 0xFF67 && cp <= 0xFF6F) { return true; } // halfwidth small kana
+  if (cp === 0x21 || cp === 0x3F || cp === 0x2C || cp === 0x2E || cp === 0x3A || cp === 0x3B) { return true; }
+  if (cp === 0x29 || cp === 0x5D || cp === 0x7D) { return true; }
+  return false;
+}
+
+export function isNoBreakAfterCp(cp: int): bool {
+  // Opening brackets / quotes: a line must not end with these.
+  if (cp === 0xFF08 || cp === 0xFF3B || cp === 0xFF5B) { return true; }
+  if (cp === 0x3008 || cp === 0x300A || cp === 0x300C || cp === 0x300E || cp === 0xFF62) { return true; }
+  if (cp === 0x28 || cp === 0x5B || cp === 0x7B) { return true; }
+  return false;
+}
+
+function clusterWidth(text: string, start: int, to: int, widthOf: (cp: int) => float64): float64 {
+  let w = 0.0;
+  for (let i = start; i < to; i++) {
+    w += widthOf(text.codePointAt(i) ?? 0);
+  }
+  return w;
+}
+
+function wrapParagraph(text: string, maxUnits: float64, widthOf: (cp: int) => float64, out: string[]): void {
+  const n = text.length;
+  if (n === 0) { out.push(""); return; }
+  const bounds = graphemeBoundaries(text); // cluster starts + n
+  let lineStart = 0;
+  let lineW = 0.0;
+  let breakAt = -1; // code-point index of the last legal break (line end)
+  let breakNext = -1; // index where the next line starts if we break there
+  let ci = 0; // cluster index in bounds
+  while (ci < bounds.length - 1) {
+    const cs = bounds[ci];
+    const ce = bounds[ci + 1];
+    const cp0 = text.codePointAt(cs) ?? 0;
+    if (cs === lineStart && wordClassCp(cp0) === WORD_SPACE && cp0 !== CP_LF) {
+      // leading space of a fresh line: skip it
+      lineStart = ce;
+      ci += 1;
+      continue;
+    }
+    const cw = clusterWidth(text, cs, ce, widthOf);
+    if (lineW + cw > maxUnits && cs > lineStart && !isNoBreakBeforeCp(cp0)) {
+      if (wordClassCp(cp0) === WORD_SPACE) {
+        // The space itself overflows: break before it and drop it.
+        out.push(text.slice(lineStart, cs));
+        lineStart = ce;
+        lineW = 0.0;
+        breakAt = -1;
+        breakNext = -1;
+        ci += 1;
+        continue;
+      }
+      if (breakAt > lineStart) {
+        out.push(text.slice(lineStart, breakAt));
+        lineStart = breakNext;
+        lineW = clusterWidth(text, lineStart, cs, widthOf);
+        breakAt = -1;
+        breakNext = -1;
+        // re-evaluate the current cluster against the new line below
+      } else {
+        out.push(text.slice(lineStart, cs));
+        lineStart = cs;
+        lineW = 0.0;
+        breakAt = -1;
+        breakNext = -1;
+      }
+    }
+    lineW += cw;
+    // record a break opportunity after this cluster
+    if (ce < n) {
+      const nextCp = text.codePointAt(ce) ?? 0;
+      const lastCp = text.codePointAt(ce - 1) ?? 0;
+      if (wordClassCp(lastCp) === WORD_SPACE) {
+        breakAt = ce - 1; // break before the trailing space run ends... single space: line excludes it
+        breakNext = ce;
+      } else if (!isNoBreakBeforeCp(nextCp) && !isNoBreakAfterCp(lastCp)) {
+        const curCls = wordClassCp(lastCp);
+        const nextCls = wordClassCp(nextCp);
+        if (curCls === WORD_CJK || nextCls === WORD_CJK || curCls === WORD_OTHER || nextCls === WORD_OTHER) {
+          breakAt = ce;
+          breakNext = ce;
+        }
+      }
+    }
+    ci += 1;
+  }
+  out.push(text.slice(lineStart));
+}
+
+// Greedy line wrapping. `widthOf` gives the display width of one code
+// point (e.g. CJK = 2, Latin = 1 in the caller's units). Breaks happen
+// at spaces and at CJK boundaries subject to kinsoku rules; grapheme
+// clusters are never split. Explicit newlines force a break.
+export function wrapTextLines(text: string, maxUnits: float64, widthOf: (cp: int) => float64): string[] {
+  const out: string[] = [];
+  const paras = text.split("\n");
+  for (let i = 0; i < paras.length; i++) {
+    let p = paras[i];
+    if (p.length > 0 && (p.codePointAt(p.length - 1) ?? 0) === CP_CR) {
+      p = p.slice(0, p.length - 1);
+    }
+    wrapParagraph(p, maxUnits, widthOf, out);
+  }
+  return out;
+}

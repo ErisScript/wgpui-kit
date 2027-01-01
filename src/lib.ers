@@ -75,6 +75,7 @@ export {
 export {
   LayoutBox,
   computeLayout,
+  scrollContentHeight,
   hitTest,
   dispatchClick,
   dispatchHover,
@@ -94,6 +95,7 @@ export {
   slider, Slider,
   progress, Progress,
   textInput, TextInput,
+  textArea, TextArea,
   card, Card,
   cardHeader, CardHeader,
   cardTitle, CardTitle,
@@ -115,6 +117,7 @@ export {
   virtualListWindow, VirtualListWindow,
   commandPalette,
   uniformList, UniformList,
+  scrollView, ScrollView,
   splitPane, SplitPane,
   modal, Modal,
   toastBanner, ToastBanner,
@@ -130,6 +133,22 @@ export {
   buildA11yTree,
   a11yTreeString,
 } from "./a11y.ers";
+export {
+  isExtendCp,
+  isRegionalIndicatorCp,
+  graphemeBoundaries,
+  prevGraphemeStart,
+  nextGraphemeEnd,
+  WORD_SPACE,
+  WORD_LATIN,
+  WORD_CJK,
+  WORD_OTHER,
+  wordClassCp,
+  TextEdit,
+  isNoBreakBeforeCp,
+  isNoBreakAfterCp,
+  wrapTextLines,
+} from "./text_edit.ers";
 
 export { writePngRgba } from "./png.ers";
 
