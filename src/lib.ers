@@ -41,6 +41,13 @@ export {
   TabState,
   ToastItem,
   ToastQueue,
+  TableSortState,
+  numericValue,
+  compareCells,
+  sortRows,
+  PaletteItem,
+  fuzzyScore,
+  CommandPalette,
 } from "./state.ers";
 
 export {
@@ -106,6 +113,9 @@ export {
   statusBar, StatusBar,
   breadcrumb, Breadcrumb,
   dataTable, DataTable,
+  dataTableSorted,
+  virtualListWindow, VirtualListWindow,
+  commandPalette,
   uniformList, UniformList,
   scrollView, ScrollView,
   splitPane, SplitPane,
@@ -117,6 +127,12 @@ export {
   fpsOverlay, FpsOverlay,
 } from "./components.ers";
 
+export {
+  A11yNode,
+  a11yRoleFor,
+  buildA11yTree,
+  a11yTreeString,
+} from "./a11y.ers";
 export {
   isExtendCp,
   isRegionalIndicatorCp,

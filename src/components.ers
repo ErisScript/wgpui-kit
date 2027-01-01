@@ -1,6 +1,7 @@
 // wgpui-kit/src/components.ers — Styled GPUI Kit / shadcn-inspired components (JSX & fluent API).
 
 import { Element, DIR_ROW, DIR_COL } from "./element.ers";
+import { ListState, TableSortState, CommandPalette } from "./state.ers";
 import { SIZE_MD } from "./theme.ers";
 import { roundInt } from "./color.ers";
 import { Surface } from "eris-wgpu";
@@ -334,4 +335,58 @@ export function fpsOverlay(fps: float64, drawCalls: int): Element {
 }
 export function FpsOverlay(): Element {
   return new Element("FpsOverlay").h(24.0).w(172.0).rounded(5.0).fontSize(1.0);
+}
+
+// --- Advanced components ---
+
+// Windowed list: builds only the visible rows (plus overscan) for a
+// ListState, with spacer elements standing in for the off-screen ranges
+// so the total scroll height is preserved.
+export function virtualListWindow(state: ListState, overscan: int, makeRow: (index: int) => Element): Element {
+  const list = new Element("VirtualList").flexCol().gap(0.0);
+  const start = state.windowStart(overscan);
+  const end = state.windowEnd(overscan);
+  if (start > 0) {
+    list.child(new Element("Div").h((start * 1.0) * state.itemHeight));
+  }
+  for (let i = start; i < end; i++) {
+    list.child(makeRow(i));
+  }
+  const rest = state.itemCount - end;
+  if (rest > 0) {
+    list.child(new Element("Div").h((rest * 1.0) * state.itemHeight));
+  }
+  return list;
+}
+export function VirtualListWindow(): Element {
+  return new Element("VirtualList").flexCol().gap(0.0);
+}
+
+// DataTable with the sort state applied: rows are ordered by
+// TableSortState and the sorted header carries a ▲/▼ indicator.
+export function dataTableSorted(headers: string[], rows: string[][], sort: TableSortState): Element {
+  const sorted = sort.apply(rows);
+  const displayHeaders: string[] = [];
+  for (let i = 0; i < headers.length; i++) {
+    if (i === sort.col) {
+      displayHeaders.push(`${headers[i]} ${sort.indicator()}`);
+    } else {
+      displayHeaders.push(headers[i]);
+    }
+  }
+  return dataTable(displayHeaders, sorted);
+}
+
+// Command palette surface: a query TextInput plus the ranked result
+// rows from a CommandPalette model, with the current selection marked.
+export function commandPalette(palette: CommandPalette): Element {
+  const root = new Element("CommandPalette").flexCol().gap(4.0).rounded(8.0).borderWidth(1.0).p(8.0);
+  root.child(new Element("TextInput").text(palette.query).placeholder("Type a command").h(34.0).rounded(6.0).fontSize(1.15));
+  const results = palette.results();
+  for (let i = 0; i < results.length; i++) {
+    const it = results[i];
+    const row = new Element("ListRow").label(it.title).text(it.hint).h(28.0).rounded(4.0).fontSize(1.05).selected(i === palette.selected);
+    root.child(row);
+  }
+  return root;
 }

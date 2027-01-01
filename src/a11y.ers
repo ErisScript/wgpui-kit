@@ -1,0 +1,108 @@
+// wgpui-kit/src/a11y.ers — Accessibility tree builder.
+//
+// Walks a retained Element tree and produces an A11yNode tree with
+// AccessKit-shaped roles, names, values and state tokens. This is the
+// kit-side half of accessibility support: a host bridge can translate
+// A11yNode trees into AccessKit TreeUpdates (or platform equivalents)
+// without knowing the kit's component kinds.
+
+import { Element } from "./element.ers";
+
+export class A11yNode {
+  role: string;
+  name: string;
+  valueText: string = "";
+  states: string[] = [];
+  children: A11yNode[] = [];
+
+  constructor(role: string, name: string) {
+    this.role = role;
+    this.name = name;
+  }
+
+  hasState(s: string): bool {
+    for (let i = 0; i < this.states.length; i++) {
+      if (this.states[i] === s) { return true; }
+    }
+    return false;
+  }
+
+  nodeCount(): int {
+    let total = 1;
+    for (let i = 0; i < this.children.length; i++) {
+      total += this.children[i].nodeCount();
+    }
+    return total;
+  }
+
+  toDebugString(depth: int): string {
+    let pad = "";
+    for (let i = 0; i < depth; i++) { pad += "  "; }
+    let line = `${pad}${this.role} "${this.name}"`;
+    if (this.states.length > 0) {
+      line += ` [${this.states.join(",")}]`;
+    }
+    if (this.valueText.length > 0) {
+      line += ` value="${this.valueText}"`;
+    }
+    let out = line;
+    for (let i = 0; i < this.children.length; i++) {
+      out += "\n" + this.children[i].toDebugString(depth + 1);
+    }
+    return out;
+  }
+}
+
+export function a11yRoleFor(kind: string): string {
+  if (kind === "Button" || kind === "IconButton") { return "button"; }
+  if (kind === "TextInput") { return "textbox"; }
+  if (kind === "TextArea") { return "textbox"; }
+  if (kind === "Checkbox") { return "checkbox"; }
+  if (kind === "Switch") { return "switch"; }
+  if (kind === "Radio") { return "radio"; }
+  if (kind === "Slider") { return "slider"; }
+  if (kind === "Progress") { return "progressbar"; }
+  if (kind === "Text" || kind === "MutedText") { return "text"; }
+  if (kind === "Heading" || kind === "CardTitle") { return "heading"; }
+  if (kind === "ListRow") { return "option"; }
+  if (kind === "UniformList" || kind === "VirtualList") { return "listbox"; }
+  if (kind === "TabItem") { return "tab"; }
+  if (kind === "Tabs") { return "tablist"; }
+  if (kind === "Modal") { return "dialog"; }
+  if (kind === "Alert" || kind === "ToastBanner") { return "alert"; }
+  if (kind === "DataTable") { return "table"; }
+  if (kind === "TableRow") { return "row"; }
+  if (kind === "TableCell") { return "cell"; }
+  if (kind === "TableHeaderCell") { return "columnheader"; }
+  if (kind === "Separator") { return "separator"; }
+  if (kind === "Avatar") { return "img"; }
+  if (kind === "Card") { return "group"; }
+  if (kind === "CommandPalette") { return "dialog"; }
+  return "generic";
+}
+
+export function buildA11yTree(el: Element): A11yNode {
+  let name = el.labelText;
+  if (name.length === 0) { name = el.textContent; }
+  if (name.length === 0) { name = el.placeholderText; }
+  const node = new A11yNode(a11yRoleFor(el.kind), name);
+  if (el.isDisabled) { node.states.push("disabled"); }
+  if ((el.kind === "Checkbox" || el.kind === "Switch") && el.isChecked) {
+    node.states.push("checked");
+  }
+  if (el.isSelected) { node.states.push("selected"); }
+  if (el.kind === "Slider" || el.kind === "Progress") {
+    node.valueText = `${el.numValue}`;
+  }
+  if (el.kind === "TextInput" || el.kind === "TextArea") {
+    node.valueText = el.textContent;
+  }
+  for (let i = 0; i < el.childNodes.length; i++) {
+    node.children.push(buildA11yTree(el.childNodes[i]));
+  }
+  return node;
+}
+
+export function a11yTreeString(root: A11yNode): string {
+  return root.toDebugString(0);
+}

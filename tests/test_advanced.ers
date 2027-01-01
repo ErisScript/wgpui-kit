@@ -1,0 +1,164 @@
+// wgpui-kit advanced components tests — virtual list windowing over
+// 100k rows, sortable table model (numeric-aware, stable), command
+// palette fuzzy ranking, and the accessibility tree builder.
+// Pure CPU: no GPU needed.
+
+import {
+  ListState,
+  TableSortState,
+  numericValue, compareCells, sortRows,
+  PaletteItem, CommandPalette, fuzzyScore,
+  Element,
+  div, button, checkbox, textInput, text, slider,
+  virtualListWindow,
+  buildA11yTree, a11yTreeString, a11yRoleFor,
+} from "../src/lib.ers";
+
+let passed: int = 0;
+
+function assertTrue(cond: bool, msg: string): void {
+  if (!cond) { throw new Error(`ASSERT FAIL: ${msg}`); }
+  passed = passed + 1;
+}
+
+function assertEqInt(actual: int, expected: int, msg: string): void {
+  if (actual !== expected) {
+    throw new Error(`ASSERT FAIL: ${msg} (got ${actual}, expected ${expected})`);
+  }
+  passed = passed + 1;
+}
+
+function assertEqStr(actual: string, expected: string, msg: string): void {
+  if (actual !== expected) {
+    throw new Error(`ASSERT FAIL: ${msg} (got "${actual}", expected "${expected}")`);
+  }
+  passed = passed + 1;
+}
+
+function assertEqFloat(actual: float64, expected: float64, msg: string): void {
+  if (Math.abs(actual - expected) > 0.000001) {
+    throw new Error(`ASSERT FAIL: ${msg} (got ${actual}, expected ${expected})`);
+  }
+  passed = passed + 1;
+}
+
+// --- virtual list over 100,000 rows ---
+const vs = new ListState(100000, 28.0, 280.0);
+assertEqInt(vs.visibleStart(), 0, "virtual list starts at 0");
+assertEqInt(vs.visibleEnd(), 10, "viewport holds 10 rows");
+assertEqInt(vs.windowStart(2), 0, "window start clamps at 0");
+assertEqInt(vs.windowEnd(2), 12, "window end includes overscan");
+assertEqFloat(vs.totalHeight(), 2800000.0, "total height for 100k rows");
+vs.scrollBy(2800.0);
+assertEqInt(vs.visibleStart(), 100, "scrolled start");
+assertEqInt(vs.windowStart(2), 98, "window start with overscan after scroll");
+assertEqInt(vs.windowEnd(2), 112, "window end with overscan after scroll");
+assertEqFloat(vs.offsetYPx(), 2800.0, "offset Y tracks scroll");
+vs.scrollToIndex(99999);
+assertEqInt(vs.visibleEnd(), 100000, "scroll to last index clamps at item count");
+
+function makeRow(i: int): Element {
+  return new Element("ListRow").text(`row ${i}`).h(28.0);
+}
+const vsTop = new ListState(100000, 28.0, 280.0);
+const winTop = virtualListWindow(vsTop, 2, makeRow);
+assertEqInt(winTop.childNodes.length, 13, "top window: 12 rows + bottom spacer");
+const vsMid = new ListState(100000, 28.0, 280.0);
+vsMid.scrollBy(2800.0);
+const winMid = virtualListWindow(vsMid, 2, makeRow);
+assertEqInt(winMid.childNodes.length, 16, "mid window: spacer + 14 rows + spacer");
+assertEqStr(winMid.childNodes[1].textContent, "row 98", "first windowed row is index 98");
+
+// --- numeric parsing + cell compare ---
+assertEqFloat(numericValue("42") ?? -999.0, 42.0, "numericValue integer");
+assertEqFloat(numericValue("-3.5") ?? 999.0, -3.5, "numericValue negative decimal");
+assertEqFloat(numericValue(" 7 ") ?? -999.0, 7.0, "numericValue trims spaces");
+assertTrue(numericValue("abc") === null, "numericValue rejects text");
+assertTrue(numericValue("1,000") === null, "numericValue rejects grouped digits");
+assertTrue(numericValue("") === null, "numericValue rejects empty");
+assertTrue(compareCells("10", "2") > 0, "numeric compare: 10 > 2");
+assertTrue(compareCells("a10", "a2") < 0, "lexicographic compare for non-numeric");
+assertTrue(compareCells("x", "x") === 0, "equal cells compare 0");
+
+// --- stable, numeric-aware row sorting ---
+const rows: string[][] = [["banana", "10"], ["apple", "2"], ["cherry", "30"]];
+const byNum = sortRows(rows, 1, true);
+assertEqStr(byNum[0][0], "apple", "numeric sort first is 2");
+assertEqStr(byNum[1][0], "banana", "numeric sort second is 10");
+assertEqStr(byNum[2][0], "cherry", "numeric sort third is 30");
+const byNumDesc = sortRows(rows, 1, false);
+assertEqStr(byNumDesc[0][0], "cherry", "descending numeric sort first");
+const byName = sortRows(rows, 0, true);
+assertEqStr(byName[0][0], "apple", "name sort first");
+const tieRows: string[][] = [["a", "1"], ["b", "1"], ["c", "0"]];
+const tieSorted = sortRows(tieRows, 1, true);
+assertEqStr(tieSorted[0][0], "c", "tie sort: smallest first");
+assertEqStr(tieSorted[1][0], "a", "tie sort is stable (a before b)");
+assertEqStr(tieSorted[2][0], "b", "tie sort is stable (b last)");
+
+const sortState = new TableSortState();
+assertEqStr(sortState.indicator(), "", "no indicator before sorting");
+sortState.toggle(1);
+assertEqStr(sortState.indicator(), "▲", "ascending indicator");
+const applied = sortState.apply(rows);
+assertEqStr(applied[0][0], "apple", "sort state apply sorts numerically");
+sortState.toggle(1);
+assertEqStr(sortState.indicator(), "▼", "descending indicator after re-toggle");
+sortState.toggle(0);
+assertEqStr(sortState.indicator(), "▲", "new column resets to ascending");
+
+// --- command palette ---
+const palette = new CommandPalette();
+palette.add(new PaletteItem("open", "Open File", "Ctrl+O", "file open"));
+palette.add(new PaletteItem("save", "Save File", "Ctrl+S", "file save"));
+palette.add(new PaletteItem("fmt", "Format Document", "", "format style"));
+palette.add(new PaletteItem("term", "Toggle Terminal", "", "panel terminal"));
+assertEqInt(palette.results().length, 4, "empty query lists everything");
+palette.setQuery("file");
+const fileResults = palette.results();
+assertEqInt(fileResults.length, 2, "query 'file' matches two commands");
+assertEqStr(fileResults[0].id, "open", "tie keeps original order (open first)");
+assertEqStr(fileResults[1].id, "save", "tie keeps original order (save second)");
+palette.setQuery("of");
+const ofResults = palette.results();
+assertEqInt(ofResults.length, 1, "subsequence query 'of' matches one command");
+assertEqStr(ofResults[0].id, "open", "subsequence match is Open File");
+assertTrue(fuzzyScore("open", "Open File") > fuzzyScore("of", "Open File"), "substring beats subsequence");
+assertTrue(fuzzyScore("zzz", "Open File") === -1, "no match scores -1");
+palette.setQuery("");
+palette.move(-1);
+assertEqInt(palette.selected, 3, "move up wraps to last");
+const cur = palette.current();
+assertTrue(cur !== null && cur.id === "term", "current after wrap is last item");
+palette.move(1);
+assertEqInt(palette.selected, 0, "move down wraps to first");
+
+// --- accessibility tree ---
+assertEqStr(a11yRoleFor("Button"), "button", "role for Button");
+assertEqStr(a11yRoleFor("TextArea"), "textbox", "role for TextArea");
+assertEqStr(a11yRoleFor("Whatever"), "generic", "unknown kinds are generic");
+
+const ui = div()
+  .child(button("Save"))
+  .child(checkbox("Agree", true))
+  .child(textInput("", "Name"))
+  .child(slider(50.0, 0.0, 100.0))
+  .child(text("Hello"));
+const tree = buildA11yTree(ui);
+assertEqStr(tree.role, "generic", "root role");
+assertEqInt(tree.nodeCount(), 6, "a11y tree node count");
+assertEqStr(tree.children[0].role, "button", "button child role");
+assertEqStr(tree.children[0].name, "Save", "button name from label");
+assertEqStr(tree.children[1].role, "checkbox", "checkbox child role");
+assertTrue(tree.children[1].hasState("checked"), "checkbox carries checked state");
+assertEqStr(tree.children[2].role, "textbox", "textbox child role");
+assertEqStr(tree.children[2].name, "Name", "textbox name falls back to placeholder");
+assertEqStr(tree.children[3].role, "slider", "slider child role");
+assertEqStr(tree.children[3].valueText, "50", "slider value text");
+assertEqStr(tree.children[4].role, "text", "text child role");
+assertEqStr(tree.children[4].name, "Hello", "text name from content");
+const dump = a11yTreeString(tree);
+assertTrue(dump.indexOf("button \"Save\"") >= 0, "debug dump contains the button line");
+assertTrue(dump.indexOf("[checked]") >= 0, "debug dump contains checked state");
+
+console.log(`ALL OK (${passed} assertions)`);

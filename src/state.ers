@@ -236,6 +236,243 @@ export class ListState {
     const e = ceilInt((this.scrollOffset + this.viewportHeight) / this.itemHeight);
     return e > this.itemCount ? this.itemCount : e;
   }
+
+  // Virtual-list window including overscan rows on both sides.
+  windowStart(overscan: int): int {
+    const s = this.visibleStart() - overscan;
+    return s < 0 ? 0 : s;
+  }
+
+  windowEnd(overscan: int): int {
+    const e = this.visibleEnd() + overscan;
+    return e > this.itemCount ? this.itemCount : e;
+  }
+
+  offsetYPx(): float64 {
+    return (this.visibleStart() * 1.0) * this.itemHeight;
+  }
+
+  totalHeight(): float64 {
+    return (this.itemCount * 1.0) * this.itemHeight;
+  }
+}
+
+// --- Sortable table model ---
+
+// Parses a full-string decimal number (optional sign, digits, one dot).
+// Returns null for anything else ("1,000", "a10", "", ...).
+export function numericValue(s: string): float64? {
+  const n = s.length;
+  let i = 0;
+  while (i < n && ((s.codePointAt(i) ?? 0) === 32 || (s.codePointAt(i) ?? 0) === 9)) { i += 1; }
+  let j = n;
+  while (j > i && ((s.codePointAt(j - 1) ?? 0) === 32 || (s.codePointAt(j - 1) ?? 0) === 9)) { j -= 1; }
+  if (i >= j) { return null; }
+  let neg = false;
+  const c0 = s.codePointAt(i) ?? 0;
+  if (c0 === 45 || c0 === 43) {
+    neg = c0 === 45;
+    i += 1;
+  }
+  let val = 0.0;
+  let digits = 0;
+  let fracScale = 0.0; // 0.0 = still in the integer part
+  let seenDot = false;
+  while (i < j) {
+    const c = s.codePointAt(i) ?? 0;
+    if (c >= 48 && c <= 57) {
+      digits += 1;
+      if (fracScale === 0.0) {
+        val = val * 10.0 + (c - 48) * 1.0;
+      } else {
+        val = val + (c - 48) * fracScale;
+        fracScale = fracScale / 10.0;
+      }
+      i += 1;
+    } else if (c === 46 && !seenDot) {
+      seenDot = true;
+      fracScale = 0.1;
+      i += 1;
+    } else {
+      return null;
+    }
+  }
+  if (digits === 0) { return null; }
+  return neg ? -val : val;
+}
+
+export function compareCells(a: string, b: string): int {
+  const na = numericValue(a);
+  const nb = numericValue(b);
+  if (na !== null && nb !== null) {
+    const x: float64 = na;
+    const y: float64 = nb;
+    if (x < y) { return -1; }
+    if (x > y) { return 1; }
+    return 0;
+  }
+  if (a < b) { return -1; }
+  if (a > b) { return 1; }
+  return 0;
+}
+
+function compareRowIdx(rows: string[][], a: int, b: int, col: int, ascending: bool): int {
+  const ca = col < rows[a].length ? rows[a][col] : "";
+  const cb = col < rows[b].length ? rows[b][col] : "";
+  let c = compareCells(ca, cb);
+  if (!ascending) { c = -c; }
+  if (c !== 0) { return c; }
+  return a - b; // stability: keep original order on ties
+}
+
+// Stable sort of table rows by one column. Numeric-looking cells
+// compare as numbers, everything else lexicographically.
+export function sortRows(rows: string[][], col: int, ascending: bool): string[][] {
+  const idx: int[] = [];
+  for (let i = 0; i < rows.length; i++) { idx.push(i); }
+  for (let i = 1; i < idx.length; i++) {
+    const cur = idx[i];
+    let j = i - 1;
+    while (j >= 0 && compareRowIdx(rows, idx[j], cur, col, ascending) > 0) {
+      idx[j + 1] = idx[j];
+      j -= 1;
+    }
+    idx[j + 1] = cur;
+  }
+  const out: string[][] = [];
+  for (let i = 0; i < idx.length; i++) { out.push(rows[idx[i]]); }
+  return out;
+}
+
+export class TableSortState {
+  col: int = -1;
+  ascending: bool = true;
+
+  toggle(colIdx: int): void {
+    if (this.col === colIdx) {
+      this.ascending = !this.ascending;
+    } else {
+      this.col = colIdx;
+      this.ascending = true;
+    }
+  }
+
+  indicator(): string {
+    if (this.col < 0) { return ""; }
+    return this.ascending ? "▲" : "▼";
+  }
+
+  apply(rows: string[][]): string[][] {
+    if (this.col < 0) { return rows; }
+    return sortRows(rows, this.col, this.ascending);
+  }
+}
+
+// --- Command palette model ---
+
+export class PaletteItem {
+  id: string;
+  title: string;
+  hint: string;
+  keywords: string;
+
+  constructor(id: string, title: string, hint: string, keywords: string) {
+    this.id = id;
+    this.title = title;
+    this.hint = hint;
+    this.keywords = keywords;
+  }
+}
+
+// Fuzzy match score: -1 = no match. Contiguous substring matches beat
+// subsequence matches; earlier and tighter matches score higher.
+export function fuzzyScore(query: string, text: string): int {
+  const q = query.toLowerCase();
+  const t = text.toLowerCase();
+  if (q.length === 0) { return 0; }
+  const at = t.indexOf(q);
+  if (at >= 0) {
+    let score = 1000 - at;
+    if (at === 0) { score += 500; }
+    return score;
+  }
+  let qi = 0;
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < t.length && qi < q.length; i++) {
+    if ((t.codePointAt(i) ?? 0) === (q.codePointAt(qi) ?? 0)) {
+      if (first < 0) { first = i; }
+      last = i;
+      qi += 1;
+    }
+  }
+  if (qi < q.length) { return -1; }
+  const span = last - first + 1;
+  return 100 - (span - q.length);
+}
+
+export class CommandPalette {
+  items: PaletteItem[] = [];
+  query: string = "";
+  selected: int = 0;
+
+  add(item: PaletteItem): void {
+    this.items.push(item);
+  }
+
+  setQuery(q: string): void {
+    this.query = q;
+    this.selected = 0;
+  }
+
+  results(): PaletteItem[] {
+    const matched: PaletteItem[] = [];
+    const scores: int[] = [];
+    for (let i = 0; i < this.items.length; i++) {
+      const it = this.items[i];
+      let s = fuzzyScore(this.query, it.title);
+      const sk = fuzzyScore(this.query, it.keywords);
+      if (sk > s) { s = sk; }
+      if (s >= 0) {
+        matched.push(it);
+        scores.push(s);
+      }
+    }
+    // stable insertion sort, best score first
+    for (let i = 1; i < matched.length; i++) {
+      const curItem = matched[i];
+      const curScore = scores[i];
+      let j = i - 1;
+      while (j >= 0 && scores[j] < curScore) {
+        matched[j + 1] = matched[j];
+        scores[j + 1] = scores[j];
+        j -= 1;
+      }
+      matched[j + 1] = curItem;
+      scores[j + 1] = curScore;
+    }
+    return matched;
+  }
+
+  move(delta: int): void {
+    const n = this.results().length;
+    if (n === 0) {
+      this.selected = 0;
+      return;
+    }
+    let next = (this.selected + delta) % n;
+    if (next < 0) { next += n; }
+    this.selected = next;
+  }
+
+  current(): PaletteItem? {
+    const r = this.results();
+    if (r.length === 0) { return null; }
+    let i = this.selected;
+    if (i < 0) { i = 0; }
+    if (i >= r.length) { i = r.length - 1; }
+    return r[i];
+  }
 }
 
 export class TabState {
