@@ -97,3 +97,23 @@ jobs:
             -o "$RUNNER_TEMP/showcase_app"
           LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/showcase_app" "$RUNNER_TEMP/wgpui_kit_showcase.png"
           test -s "$RUNNER_TEMP/wgpui_kit_showcase.png"
+
+      - name: Build and run tests/test_catalog.ers (theme-switchable catalog)
+        run: |
+          "$ERIS_BIN" build "$GITHUB_WORKSPACE/tests/test_catalog.ers" --release \
+            -I "$WGPU_PKG_DIR/native" -I "$WGPU_PKG_DIR/native/vendor" \
+            -L "$WGPU_PKG_DIR/prebuilt/linux-x86_64" \
+            --link eris_wgpu --link wgpu_native \
+            -o "$RUNNER_TEMP/test_catalog"
+          LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/test_catalog"
+
+      - name: Build and run examples/catalog_app.ers (both themes)
+        run: |
+          "$ERIS_BIN" build "$GITHUB_WORKSPACE/examples/catalog_app.ers" --release \
+            -I "$WGPU_PKG_DIR/native" -I "$WGPU_PKG_DIR/native/vendor" \
+            -L "$WGPU_PKG_DIR/prebuilt/linux-x86_64" \
+            --link eris_wgpu --link wgpu_native \
+            -o "$RUNNER_TEMP/catalog_app"
+          LD_LIBRARY_PATH="$WGPU_PKG_DIR/prebuilt/linux-x86_64" "$RUNNER_TEMP/catalog_app" both
+          test -s "$GITHUB_WORKSPACE/docs/images/catalog_light.png"
+          test -s "$GITHUB_WORKSPACE/docs/images/catalog_dark.png"

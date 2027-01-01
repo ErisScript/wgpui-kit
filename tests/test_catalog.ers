@@ -1,0 +1,122 @@
+// Tests for the theme-switchable component catalog (Roadmap #40, app #1).
+// Builds a representative catalog tree under the Light and Dark themes and
+// verifies, on real GPU renders, that the theme switch actually restyles
+// the output: theme background colors are exact, the two renders differ
+// across most of the surface, and both contain foreground content.
+// The full catalog app itself lives in examples/catalog_app.ers and is
+// exercised end-to-end in CI (both theme captures must be produced).
+
+import { Surface, wgpuShutdown } from "eris-wgpu";
+import {
+  THEME_LIGHT,
+  THEME_DARK,
+  setThemeMode,
+  activeTheme,
+  vstack,
+  hstack,
+  spacer,
+  heading,
+  text,
+  button,
+  badge,
+  checkbox,
+  toggleSwitch,
+  card,
+  cardTitle,
+  textInput,
+  Element,
+  Window,
+  WindowOptions,
+  wgpuiInit,
+} from "../src/lib.ers";
+
+let passed: int = 0;
+
+function assertTrue(cond: bool, msg: string): void {
+  if (!cond) {
+    throw new Error(`ASSERT FAIL: ${msg}`);
+  }
+  passed = passed + 1;
+}
+
+function assertEqInt(actual: int, expected: int, msg: string): void {
+  if (actual !== expected) {
+    throw new Error(`ASSERT FAIL: ${msg} (got ${actual}, expected ${expected})`);
+  }
+  passed = passed + 1;
+}
+
+function buildTree(): Element {
+  const t = activeTheme();
+  return vstack().w(800.0).h(600.0).bg(t.colors.background).p(16.0).gap(12.0)
+    .child(heading("Component Catalog"))
+    .child(hstack().gap(8.0).itemsCenter()
+      .child(button("Primary").variantName("primary").w(96.0))
+      .child(button("Outline").variantName("outline").w(94.0))
+      .child(badge("themed").variantName("success"))
+    )
+    .child(
+      card()
+        .child(cardTitle("Form Controls"))
+        .child(textInput("query", "Search components...").wFull())
+        .child(hstack().gap(16.0).itemsCenter()
+          .child(checkbox("Enabled", true))
+          .child(toggleSwitch("Dark aware", true))
+        )
+    )
+    .child(spacer());
+}
+
+function renderTheme(mode: int): [Surface, Window] {
+  setThemeMode(mode);
+  const app = wgpuiInit();
+  const win = app.openWindow(new WindowOptions("catalog test", 800, 600));
+  const surf = win.renderToSurface(buildTree());
+  return [surf, win];
+}
+
+function pxAt(px: uint8[], w: int, x: int, y: int): [int, int, int, int] {
+  const idx = (y * w + x) * 4;
+  return [px[idx] + 0, px[idx + 1] + 0, px[idx + 2] + 0, px[idx + 3] + 0];
+}
+
+const [lightSurf, lightWin] = renderTheme(THEME_LIGHT);
+const lightPx = lightSurf.readRgba();
+assertTrue(lightWin.lastDrawCalls > 0, "light render produced draw calls");
+const [lr, lg, lb, la] = pxAt(lightPx, 800, 4, 4);
+assertTrue(lr === 255 && lg === 255 && lb === 255 && la === 255, `light theme background is #ffffff (got ${lr},${lg},${lb},${la})`);
+
+const [darkSurf, darkWin] = renderTheme(THEME_DARK);
+const darkPx = darkSurf.readRgba();
+assertTrue(darkWin.lastDrawCalls > 0, "dark render produced draw calls");
+const [dr, dg, db, da] = pxAt(darkPx, 800, 4, 4);
+assertTrue(dr === 9 && dg === 9 && db === 11 && da === 255, `dark theme background is #09090b (got ${dr},${dg},${db},${da})`);
+
+// The two themes must restyle most of the surface, and each render must
+// contain foreground content (text/buttons) against its background.
+let sampled: int = 0;
+let differ: int = 0;
+let lightFg: int = 0;
+let darkFg: int = 0;
+for (let y = 0; y < 600; y = y + 12) {
+  for (let x = 0; x < 800; x = x + 12) {
+    const [ar, ag, ab, _aa] = pxAt(lightPx, 800, x, y);
+    const [br, bg2, bb, _ba] = pxAt(darkPx, 800, x, y);
+    sampled = sampled + 1;
+    if (Math.abs(ar - br) > 16 || Math.abs(ag - bg2) > 16 || Math.abs(ab - bb) > 16) {
+      differ = differ + 1;
+    }
+    if (ar < 200 || ag < 200 || ab < 200) { lightFg = lightFg + 1; }
+    if (br > 60 || bg2 > 60 || bb > 60) { darkFg = darkFg + 1; }
+  }
+}
+assertTrue(differ * 2 > sampled, `themes restyle most of the surface (${differ}/${sampled} sampled pixels differ)`);
+assertTrue(lightFg > 20, `light render has foreground content (${lightFg} sampled)`);
+assertTrue(darkFg > 20, `dark render has foreground content (${darkFg} sampled)`);
+assertEqInt(lightPx.length, 800 * 600 * 4, "light render byte size");
+assertEqInt(darkPx.length, 800 * 600 * 4, "dark render byte size");
+
+lightSurf.dispose();
+darkSurf.dispose();
+wgpuShutdown();
+console.log(`ALL OK (${passed} assertions)`);

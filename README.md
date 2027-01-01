@@ -167,6 +167,25 @@ eris build examples/showcase_app.ers --release -I "$WGPU/native" -I "$WGPU/nativ
 LD_LIBRARY_PATH="$WGPU/prebuilt/linux-x86_64" /tmp/showcase_app docs/images/wgpui_kit_showcase.png
 ```
 
+## Reference Applications / リファレンスアプリ (Roadmap #40)
+
+実用サンプル集です。第1弾としてテーマ切替可能なコンポーネントカタログを収録しています（残り3本 — Markdown ノート / 小型コードエディタ / システムモニタ — は順次追加）。
+
+### 1. Component Catalog (`examples/catalog_app.ers`)
+
+同じカタログツリー（ボタン、バッジ、フォーム部品、タブ、データテーブル、アラート、レイアウト）を Light / Dark 両テーマで描画し、PNG にキャプチャします。
+
+```bash
+eris build examples/catalog_app.ers --release -I "$WGPU/native" -I "$WGPU/native/vendor" -L "$WGPU/prebuilt/linux-x86_64" --link eris_wgpu --link wgpu_native -o /tmp/catalog_app
+/tmp/catalog_app both   # light | dark | both
+```
+
+| Light | Dark |
+| --- | --- |
+| ![Component catalog, light theme](docs/images/catalog_light.png) | ![Component catalog, dark theme](docs/images/catalog_dark.png) |
+
+テーマ切替の仕組み自体は `tests/test_catalog.ers` で検証しています（テーマ背景色の一致、両テーマでの描画差分、前景の存在を実 GPU レンダリングで確認）。
+
 ## Web Support (WebAssembly + WebGPU / Canvas2D)
 
 `wgpui-kit` v0.2.0 runs interactive GPU UI apps directly in web browsers using `App.startWeb(opts, buildFn)` / `WebAppSession`:
