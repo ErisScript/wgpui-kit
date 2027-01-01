@@ -1,0 +1,222 @@
+// wgpui-kit text editing tests — TextEdit model: grapheme-cluster caret
+// movement and deletion, range selection, word movement over mixed
+// Latin / CJK text, IME composition (preedit display, segments, commit,
+// cancel), and kinsoku-aware line wrapping. Pure CPU: no GPU needed.
+
+import {
+  TextEdit,
+  graphemeBoundaries,
+  wordClassCp,
+  WORD_CJK,
+  wrapTextLines,
+} from "../src/lib.ers";
+
+let passed: int = 0;
+
+function assertTrue(cond: bool, msg: string): void {
+  if (!cond) { throw new Error(`ASSERT FAIL: ${msg}`); }
+  passed = passed + 1;
+}
+
+function assertEqInt(actual: int, expected: int, msg: string): void {
+  if (actual !== expected) {
+    throw new Error(`ASSERT FAIL: ${msg} (got ${actual}, expected ${expected})`);
+  }
+  passed = passed + 1;
+}
+
+function assertEqStr(actual: string, expected: string, msg: string): void {
+  if (actual !== expected) {
+    throw new Error(`ASSERT FAIL: ${msg} (got "${actual}", expected "${expected}")`);
+  }
+  passed = passed + 1;
+}
+
+function cp(n: int): string {
+  return String.fromCodePoint(n);
+}
+
+// か + combining dakuten (U+3099): two code points, one grapheme.
+const kaDakuten = cp(0x304B) + cp(0x3099);
+// Family emoji: man ZWJ woman ZWJ girl — five code points, one grapheme.
+const family = cp(0x1F468) + cp(0x200D) + cp(0x1F469) + cp(0x200D) + cp(0x1F467);
+// Japan flag: regional indicator pair — two code points, one grapheme.
+const flagJP = cp(0x1F1EF) + cp(0x1F1F5);
+
+// --- grapheme boundaries ---
+assertEqInt(graphemeBoundaries(kaDakuten).length, 2, "combining dakuten forms one cluster (bounds 0,2)");
+assertEqInt(graphemeBoundaries(family).length, 2, "ZWJ family emoji is one cluster");
+assertEqInt(graphemeBoundaries(flagJP).length, 2, "regional indicator pair is one cluster");
+assertEqInt(graphemeBoundaries("abc").length, 4, "ascii clusters are per code point");
+
+// --- basic insert + caret ---
+const e = new TextEdit("");
+e.insertText("hello");
+assertEqStr(e.value, "hello", "insert latin");
+assertEqInt(e.caretPos, 5, "caret after latin insert");
+e.insertText(" 世界");
+assertEqStr(e.value, "hello 世界", "insert CJK");
+assertEqInt(e.caretPos, 8, "caret counts code points");
+
+// --- selection replace ---
+e.setSelection(0, 5);
+assertEqStr(e.selectedText(), "hello", "selected text");
+e.insertText("bye");
+assertEqStr(e.value, "bye 世界", "insert replaces selection");
+assertEqInt(e.caretPos, 3, "caret after replace");
+
+// --- grapheme-aware backspace ---
+const e2 = new TextEdit(kaDakuten);
+e2.deleteBackward();
+assertEqStr(e2.value, "", "backspace removes whole combining cluster");
+assertEqInt(e2.caretPos, 0, "caret home after cluster backspace");
+
+const e3 = new TextEdit("a" + family + "b");
+e3.deleteBackward();
+assertEqStr(e3.value, "a" + family, "backspace removes b");
+e3.deleteBackward();
+assertEqStr(e3.value, "a", "backspace removes whole ZWJ cluster");
+assertEqInt(e3.caretPos, 1, "caret after cluster removal");
+
+const e4 = new TextEdit(flagJP);
+e4.deleteBackward();
+assertEqStr(e4.value, "", "backspace removes whole flag pair");
+
+// --- grapheme caret movement ---
+const e5 = new TextEdit("a" + family + "b");
+e5.setCaret(0, false);
+e5.moveRight(false);
+assertEqInt(e5.caretPos, 1, "move right over a");
+e5.moveRight(false);
+assertEqInt(e5.caretPos, 6, "move right over family cluster");
+e5.moveRight(false);
+assertEqInt(e5.caretPos, 7, "move right over b");
+e5.moveLeft(false);
+assertEqInt(e5.caretPos, 6, "move left over b");
+
+// --- selection collapse on move ---
+const e6 = new TextEdit("hello");
+e6.selectAll();
+assertTrue(e6.hasSelection(), "selectAll selects");
+e6.moveLeft(false);
+assertEqInt(e6.caretPos, 0, "moveLeft collapses to selection start");
+assertTrue(!e6.hasSelection(), "selection cleared by collapse");
+e6.selectAll();
+e6.moveRight(false);
+assertEqInt(e6.caretPos, 5, "moveRight collapses to selection end");
+
+// --- word movement over mixed text ---
+const e7 = new TextEdit("hello 世界 test");
+e7.setCaret(0, false);
+e7.moveWordRight(false);
+assertEqInt(e7.caretPos, 5, "word right over latin word");
+e7.moveWordRight(false);
+assertEqInt(e7.caretPos, 8, "word right skips space, consumes CJK run");
+e7.moveWordRight(false);
+assertEqInt(e7.caretPos, 13, "word right to end");
+e7.moveWordLeft(false);
+assertEqInt(e7.caretPos, 9, "word left to test start");
+e7.moveWordLeft(false);
+assertEqInt(e7.caretPos, 6, "word left to CJK run start");
+e7.moveWordLeft(false);
+assertEqInt(e7.caretPos, 0, "word left to start");
+e7.moveWordRight(true);
+assertEqInt(e7.caretPos, 5, "word right extends caret");
+assertEqStr(e7.selectedText(), "hello", "word-extended selection text");
+
+// --- line home / end ---
+const e8 = new TextEdit("ab\ncde");
+e8.setCaret(5, false);
+e8.moveHome(false);
+assertEqInt(e8.caretPos, 3, "home goes to line start");
+e8.setCaret(0, false);
+e8.moveEnd(false);
+assertEqInt(e8.caretPos, 2, "end goes to newline");
+
+// --- delete forward over a cluster ---
+const e13 = new TextEdit(kaDakuten + "く");
+e13.setCaret(0, false);
+e13.deleteForward();
+assertEqStr(e13.value, "く", "deleteForward removes whole cluster");
+
+// --- IME composition: basic commit ---
+const e9 = new TextEdit("今日は");
+e9.beginComposition();
+e9.updateComposition("かんじ", [3]);
+assertEqStr(e9.displayText(), "今日はかんじ", "preedit spliced into display text");
+const [cs9, ce9] = e9.compositionRange();
+assertEqInt(cs9, 3, "composition range start");
+assertEqInt(ce9, 6, "composition range end");
+assertEqInt(e9.displayCaret(), 6, "display caret after preedit");
+const segs9 = e9.compositionSegments();
+assertEqInt(segs9.length, 1, "one composition segment");
+e9.commitComposition("漢字");
+assertEqStr(e9.value, "今日は漢字", "commit replaces preedit with final text");
+assertEqInt(e9.caretPos, 5, "caret after committed text");
+assertTrue(!e9.composing, "composition closed after commit");
+
+// --- IME composition: multi-segment + commit current ---
+const e10 = new TextEdit("");
+e10.beginComposition();
+e10.updateComposition("きょうは", [2, 2]);
+const segs10 = e10.compositionSegments();
+assertEqInt(segs10.length, 2, "two composition segments");
+assertEqInt(segs10[1][0], 2, "second segment start");
+assertEqInt(segs10[1][1], 4, "second segment end");
+e10.commitCompositionCurrent();
+assertEqStr(e10.value, "きょうは", "commit current preedit as-is");
+
+// --- IME composition: cancel restores ---
+const e11 = new TextEdit("テスト");
+e11.beginComposition();
+e11.updateComposition("abc", [3]);
+e11.cancelComposition();
+assertEqStr(e11.value, "テスト", "cancel leaves value untouched");
+assertEqStr(e11.displayText(), "テスト", "display text restored after cancel");
+assertEqInt(e11.caretPos, 3, "caret restored to composition base");
+
+// --- IME composition over a selection ---
+const e12 = new TextEdit("私は学生です");
+e12.setSelection(2, 4);
+e12.beginComposition();
+e12.updateComposition("がくせい", [4]);
+assertEqStr(e12.displayText(), "私はがくせいです", "preedit replaces selection in display");
+e12.commitComposition("学生");
+assertEqStr(e12.value, "私は学生です", "commit over selection restores same text");
+assertEqInt(e12.caretPos, 4, "caret after committed selection replacement");
+
+// --- line wrapping ---
+function widthOfCp(c: int): float64 {
+  return wordClassCp(c) === WORD_CJK ? 2.0 : 1.0;
+}
+
+const w1 = wrapTextLines("あいうえお", 4.0, widthOfCp);
+assertEqInt(w1.length, 3, "CJK wrap line count");
+assertEqStr(w1[0], "あい", "CJK wrap line 1");
+assertEqStr(w1[1], "うえ", "CJK wrap line 2");
+assertEqStr(w1[2], "お", "CJK wrap line 3");
+
+const w2 = wrapTextLines("hello world", 5.0, widthOfCp);
+assertEqInt(w2.length, 2, "latin wrap line count");
+assertEqStr(w2[0], "hello", "latin wrap breaks at space");
+assertEqStr(w2[1], "world", "latin wrap line 2");
+
+const w3 = wrapTextLines("あ。い", 2.0, widthOfCp);
+assertEqInt(w3.length, 2, "kinsoku wrap line count");
+assertEqStr(w3[0], "あ。", "kinsoku: line must not start with 。");
+assertEqStr(w3[1], "い", "kinsoku wrap line 2");
+
+const w4 = wrapTextLines("ab\ncd", 10.0, widthOfCp);
+assertEqInt(w4.length, 2, "newline forces break");
+assertEqStr(w4[0], "ab", "newline line 1");
+assertEqStr(w4[1], "cd", "newline line 2");
+
+const w5 = wrapTextLines("hello世界", 5.0, widthOfCp);
+assertEqInt(w5.length, 2, "mixed wrap line count");
+assertEqStr(w5[0], "hello", "mixed wrap breaks at CJK boundary");
+assertEqStr(w5[1], "世界", "mixed wrap line 2");
+
+const w6 = wrapTextLines("", 5.0, widthOfCp);
+assertEqInt(w6.length, 1, "empty text wraps to one empty line");
+
+console.log(`ALL OK (${passed} assertions)`);
