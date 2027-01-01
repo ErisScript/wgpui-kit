@@ -61,6 +61,7 @@ function renderNode(s: Surface, box: LayoutBox, theme: Theme): void {
   const el = box.element;
   const c = theme.colors;
   const k = el.kind;
+  let childrenHandled = false;
 
   if (k === "Card" || k === "Modal" || k === "EmptyState") {
     const bg = el.hasBg ? el.bgCol : c.card;
@@ -268,6 +269,21 @@ function renderNode(s: Surface, box: LayoutBox, theme: Theme): void {
     drawStr(s, box.x + 4.0, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.mutedForeground);
   } else if (k === "TableCell") {
     drawStr(s, box.x + 4.0, centeredTextY(box.y, box.h, el.fontSizePx), el.textContent, el.fontSizePx, c.foreground);
+  } else if (k === "ScrollView") {
+    const bg = el.hasBg ? el.bgCol : c.card;
+    const bc = el.hasBorderCol ? el.borderCol : c.border;
+    drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx > 0.0 ? el.radiusPx : 6.0, el.borderW > 0.0 ? el.borderW : 1.0, bc);
+    // Kit-layer viewport culling: the eris-wgpu Surface API has no
+    // scissor/clip primitive, so a child is drawn only when its layout
+    // box lies fully inside the viewport. Partially visible children are
+    // skipped instead of painting over the frame or neighbouring content.
+    for (let i = 0; i < box.children.length; i++) {
+      const cb = box.children[i];
+      if (cb.x >= box.x && cb.y >= box.y && cb.x + cb.w <= box.x + box.w && cb.y + cb.h <= box.y + box.h) {
+        renderNode(s, cb, theme);
+      }
+    }
+    childrenHandled = true;
   } else if (k === "UniformList") {
     drawBoxRect(s, box.x, box.y, box.w, box.h, c.card, 6.0, 1.0, c.border);
   } else if (k === "ListRow") {
@@ -310,8 +326,10 @@ function renderNode(s: Surface, box: LayoutBox, theme: Theme): void {
     drawBoxRect(s, box.x, box.y, box.w, box.h, bg, el.radiusPx, el.borderW, bc);
   }
 
-  for (let i = 0; i < box.children.length; i++) {
-    renderNode(s, box.children[i], theme);
+  if (!childrenHandled) {
+    for (let i = 0; i < box.children.length; i++) {
+      renderNode(s, box.children[i], theme);
+    }
   }
 }
 

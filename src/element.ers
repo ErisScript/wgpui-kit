@@ -30,6 +30,7 @@ export class Element {
   numValue: float64 = 0.0;
   minValue: float64 = 0.0;
   maxValue: float64 = 100.0;
+  scrollOffsetY: float64 = 0.0;
   opacityVal: float64 = 1.0;
   fontSizePx: float64 = 1.0;
   embedSurface: Surface? = null;
@@ -265,6 +266,11 @@ export class Element {
 
   max(v: float64): Element {
     this.maxValue = v;
+    return this;
+  }
+
+  scrollY(v: float64): Element {
+    this.scrollOffsetY = v > 0.0 ? v : 0.0;
     return this;
   }
 

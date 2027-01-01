@@ -3,5 +3,6 @@ build/
 eris.lock
 *.png
 !docs/images/*.png
+!tests/render/*.png
 .DS_Store
 web/*.wasm
