@@ -35,6 +35,7 @@ export class Element {
   selEnd: int = -1;
   compStart: int = -1; // IME preedit range in code points; -1 = none
   compEnd: int = -1;
+  scrollOffsetY: float64 = 0.0;
   opacityVal: float64 = 1.0;
   fontSizePx: float64 = 1.0;
   embedSurface: Surface? = null;
@@ -287,6 +288,11 @@ export class Element {
   composition(a: int, b: int): Element {
     this.compStart = a;
     this.compEnd = b;
+    return this;
+  }
+
+  scrollY(v: float64): Element {
+    this.scrollOffsetY = v > 0.0 ? v : 0.0;
     return this;
   }
 

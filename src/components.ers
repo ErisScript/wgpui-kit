@@ -273,6 +273,13 @@ export function UniformList(): Element {
   return new Element("UniformList").flexCol().gap(2.0).rounded(6.0).borderWidth(1.0).p(4.0);
 }
 
+export function scrollView(): Element {
+  return new Element("ScrollView").flexCol().rounded(6.0).borderWidth(1.0);
+}
+export function ScrollView(): Element {
+  return new Element("ScrollView").flexCol().rounded(6.0).borderWidth(1.0);
+}
+
 export function splitPane(left: Element, right: Element, leftWidth: float64): Element {
   return new Element("SplitPane")
     .flexRow()

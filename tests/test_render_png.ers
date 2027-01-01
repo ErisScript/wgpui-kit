@@ -1,0 +1,125 @@
+// tests/test_render_png.ers — Headless GPU render verification for issue #34:
+// renders component scenes to surfaces, writes PNG artifacts under
+// tests/render/ via the pure-ErisScript PNG codec, then reads the files
+// back, decodes them, and asserts exact pixels (including ScrollView
+// viewport culling: partially visible rows are never painted).
+
+import { readFileBytes } from "std:fs";
+import { wgpuShutdown } from "eris-wgpu";
+import {
+  THEME_LIGHT,
+  setThemeMode,
+  Element,
+  div,
+  vstack,
+  heading,
+  progress,
+  scrollView,
+  WindowOptions,
+  wgpuiInit,
+} from "../src/lib.ers";
+import { decodePngRgba } from "../src/png.ers";
+
+let gPassed: int = 0;
+let gFailed: int = 0;
+
+function check(cond: bool, name: string): void {
+  if (cond) {
+    gPassed += 1;
+    console.log(`PASS: ${name}`);
+  } else {
+    gFailed += 1;
+    console.log(`FAIL: ${name}`);
+  }
+}
+
+function chan(rgba: uint8[], w: int, x: int, y: int, c: int): int {
+  return rgba[(y * w + x) * 4 + c] + 0;
+}
+
+function pixelIs(rgba: uint8[], w: int, x: int, y: int, r: int, g: int, b: int): bool {
+  const pr = chan(rgba, w, x, y, 0);
+  const pg = chan(rgba, w, x, y, 1);
+  const pb = chan(rgba, w, x, y, 2);
+  return (pr - r) <= 3 && (r - pr) <= 3
+    && (pg - g) <= 3 && (g - pg) <= 3
+    && (pb - b) <= 3 && (b - pb) <= 3;
+}
+
+function verifyPng(path: string, w: int, h: int, name: string): uint8[] {
+  const bytes = readFileBytes(path);
+  check(bytes.length > 100, `${name}: PNG file written (${bytes.length} bytes)`);
+  check((bytes[0] + 0) === 137 && (bytes[1] + 0) === 80 && (bytes[2] + 0) === 78 && (bytes[3] + 0) === 71, `${name}: PNG signature`);
+  const dec = decodePngRgba(bytes);
+  check(dec[0] === w && dec[1] === h, `${name}: decoded dimensions ${w}x${h}`);
+  return dec[2];
+}
+
+setThemeMode(THEME_LIGHT);
+const app = wgpuiInit();
+
+// --- Scene 1: component showcase (solid-fill pixel checks) ---
+const showcase = vstack().w(480.0).h(360.0).p(16.0).gap(10.0)
+  .child(heading("wgpui-kit render check"))
+  .child(div().w(120.0).h(40.0).bgHex("#ff0000"))
+  .child(progress(50.0, 100.0).w(200.0));
+const winShow = app.openWindow(new WindowOptions("render png showcase", 480, 360));
+const draws = winShow.captureToPng(showcase, "tests/render/showcase.png");
+check(draws > 0, `showcase: captureToPng draw calls > 0 (got ${draws})`);
+const showSurf = winShow.renderToSurface(showcase);
+const showRgba = showSurf.readRgba();
+check(pixelIs(showRgba, 480, 470, 350, 255, 255, 255), "showcase: background is theme white");
+check(pixelIs(showRgba, 480, 76, 70, 255, 0, 0), "showcase: solid div renders pure red");
+check(pixelIs(showRgba, 480, 40, 105, 24, 24, 27), "showcase: progress fill is primary");
+check(pixelIs(showRgba, 480, 180, 105, 244, 244, 245), "showcase: progress track is secondary");
+showSurf.dispose();
+const showDec = verifyPng("tests/render/showcase.png", 480, 360, "showcase");
+check(pixelIs(showDec, 480, 76, 70, 255, 0, 0), "showcase PNG: red div pixel survives round-trip");
+check(pixelIs(showDec, 480, 40, 105, 24, 24, 27), "showcase PNG: progress fill pixel survives round-trip");
+
+// --- Scene 2: ScrollView culling at offset 0 ---
+// Viewport 300x100; rows are 40px tall: red 0-40 and green 40-80 are fully
+// visible, blue 80-120 straddles the bottom edge, yellow 120-160 is fully
+// below the viewport. Only fully contained rows may be painted.
+function scrollScene(offset: float64): Element {
+  return vstack().w(320.0).h(240.0)
+    .child(scrollView().w(300.0).h(100.0).scrollY(offset)
+      .child(div().h(40.0).bgHex("#ff0000"))
+      .child(div().h(40.0).bgHex("#00ff00"))
+      .child(div().h(40.0).bgHex("#0000ff"))
+      .child(div().h(40.0).bgHex("#ffff00")));
+}
+
+const winCull = app.openWindow(new WindowOptions("render png culling", 320, 240));
+const cullDraws = winCull.captureToPng(scrollScene(0.0), "tests/render/scroll_culling.png");
+check(cullDraws > 0, `culling: captureToPng draw calls > 0 (got ${cullDraws})`);
+const cullSurf = winCull.renderToSurface(scrollScene(0.0));
+const cullRgba = cullSurf.readRgba();
+check(pixelIs(cullRgba, 320, 150, 20, 255, 0, 0), "culling: row 0 (red) painted");
+check(pixelIs(cullRgba, 320, 150, 60, 0, 255, 0), "culling: row 1 (green) painted");
+check(pixelIs(cullRgba, 320, 150, 90, 250, 250, 250), "culling: straddling row 2 (blue) NOT painted inside viewport");
+check(pixelIs(cullRgba, 320, 150, 110, 255, 255, 255), "culling: nothing bleeds below the viewport");
+cullSurf.dispose();
+const cullDec = verifyPng("tests/render/scroll_culling.png", 320, 240, "culling");
+check(pixelIs(cullDec, 320, 150, 90, 250, 250, 250), "culling PNG: culled region is card background");
+
+// --- Scene 3: ScrollView culling after scrolling by one row ---
+// Offset 40: red moves to -40..0 (culled), green 0..40, blue 40..80 (now
+// fully visible), yellow 80..120 straddles (culled).
+const scrolledDraws = winCull.captureToPng(scrollScene(40.0), "tests/render/scroll_culling_scrolled.png");
+check(scrolledDraws > 0, `scrolled: captureToPng draw calls > 0 (got ${scrolledDraws})`);
+const scrSurf = winCull.renderToSurface(scrollScene(40.0));
+const scrRgba = scrSurf.readRgba();
+check(pixelIs(scrRgba, 320, 150, 20, 0, 255, 0), "scrolled: row 1 (green) now at top");
+check(pixelIs(scrRgba, 320, 150, 60, 0, 0, 255), "scrolled: row 2 (blue) fully visible after scroll");
+check(pixelIs(scrRgba, 320, 150, 90, 250, 250, 250), "scrolled: straddling row 3 (yellow) NOT painted");
+scrSurf.dispose();
+const scrDec = verifyPng("tests/render/scroll_culling_scrolled.png", 320, 240, "scrolled");
+check(pixelIs(scrDec, 320, 150, 60, 0, 0, 255), "scrolled PNG: blue row pixel survives round-trip");
+
+wgpuShutdown();
+
+console.log(`SUMMARY: ${gPassed} passed, ${gFailed} failed`);
+if (gFailed > 0) {
+  throw new Error(`test_render_png failed: ${gFailed} failure(s)`);
+}

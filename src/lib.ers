@@ -68,6 +68,7 @@ export {
 export {
   LayoutBox,
   computeLayout,
+  scrollContentHeight,
   hitTest,
   dispatchClick,
   dispatchHover,
@@ -106,6 +107,7 @@ export {
   breadcrumb, Breadcrumb,
   dataTable, DataTable,
   uniformList, UniformList,
+  scrollView, ScrollView,
   splitPane, SplitPane,
   modal, Modal,
   toastBanner, ToastBanner,
