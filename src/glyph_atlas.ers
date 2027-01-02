@@ -1,0 +1,72 @@
+// wgpui-kit/src/glyph_atlas.ers — Shelf-packed glyph atlas cache for text shaping bridges.
+
+export struct GlyphEntry {
+  key: int;
+  x: int;
+  y: int;
+  w: int;
+  h: int;
+  bearingX: int;
+  bearingY: int;
+  advance: number;
+}
+
+export class GlyphAtlas {
+  width: int;
+  height: int;
+  cursorX: int = 0;
+  cursorY: int = 0;
+  rowHeight: int = 0;
+  entries: Map<int, GlyphEntry> = new Map<int, GlyphEntry>();
+
+  constructor(width: int, height: int) {
+    this.width = width > 0 ? width : 1024;
+    this.height = height > 0 ? height : 1024;
+  }
+
+  get(key: int): GlyphEntry? {
+    return this.entries.get(key);
+  }
+
+  allocate(key: int, w: int, h: int, bearingX: int, bearingY: int, advance: number): GlyphEntry? {
+    const existing = this.entries.get(key);
+    if (existing !== null) {
+      return existing;
+    }
+    if (w <= 0 || h <= 0 || w > this.width || h > this.height) {
+      return null;
+    }
+    const pad = 1;
+    if (this.cursorX + w + pad > this.width) {
+      this.cursorX = 0;
+      this.cursorY = this.cursorY + this.rowHeight + pad;
+      this.rowHeight = 0;
+    }
+    if (this.cursorY + h + pad > this.height) {
+      return null;
+    }
+    const entry: GlyphEntry = {
+      key: key,
+      x: this.cursorX,
+      y: this.cursorY,
+      w: w,
+      h: h,
+      bearingX: bearingX,
+      bearingY: bearingY,
+      advance: advance,
+    };
+    this.cursorX = this.cursorX + w + pad;
+    if (h > this.rowHeight) {
+      this.rowHeight = h;
+    }
+    this.entries.set(key, entry);
+    return entry;
+  }
+
+  reset(): void {
+    this.cursorX = 0;
+    this.cursorY = 0;
+    this.rowHeight = 0;
+    this.entries.clear();
+  }
+}
